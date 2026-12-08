@@ -29,6 +29,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -758,8 +759,13 @@ void Adapter::ClearSpatialState() {
     anchors_.clear();
     ++bodyGeneration_;
 }
+bool DetachPresentation(RE::NiAVObject& wrapper) {
+    wrapper.SetAppCulled(true);
+    if (wrapper.parent) wrapper.parent->DetachChild(&wrapper);
+    return !wrapper.parent;
+}
 void Adapter::ClearVisuals() {
-    for (auto& visual : visuals_) if (visual.wrapper && visual.wrapper->parent) visual.wrapper->parent->DetachChild(visual.wrapper.get());
+    for (auto& visual : visuals_) if (visual.wrapper) DetachPresentation(*visual.wrapper);
     visuals_.clear();
 }
 bool AttachPresentationModel(RE::NiNode& wrapper, const char* path) {
@@ -783,14 +789,46 @@ bool AttachPresentationModel(RE::NiNode& wrapper, const char* path) {
     }
     if (nodes.size() > 4096) return false;
     wrapper.AttachChild(node, true);
+    return node->parent == &wrapper;
+}
+
+bool PlacePresentation(RE::NiNode& wrapper, RE::NiNode& parent, const RuntimeRecord& record) {
+    const auto parentTransform = parent.world;
+    if (!std::isfinite(parentTransform.scale) || parentTransform.scale <= 0) return false;
+    auto placement = record.world;
+    detail::ApplyDragPreview(record.configured.instance.instanceHandle, placement);
+    RE::NiTransform world{};
+    std::copy(placement.rotation, placement.rotation + 9, &world.rotate.entry[0][0]);
+    world.translate = {placement.position[0], placement.position[1], placement.position[2]};
+    world.scale = placement.scale;
+    const auto local = parentTransform.Invert() * world;
+    const auto values = CopyTransform(local);
+    const auto finite = [](float value) { return std::isfinite(value); };
+    if (!finite(values.scale) || values.scale <= 0 ||
+        !std::all_of(std::begin(values.position), std::end(values.position), finite) ||
+        !std::all_of(std::begin(values.rotation), std::end(values.rotation), finite)) return false;
+    if (wrapper.parent != &parent && !DetachPresentation(wrapper)) return false;
+    wrapper.local = local;
+    if (!wrapper.parent) parent.AttachChild(&wrapper, true);
+    if (wrapper.parent != &parent) return false;
+    RE::NiUpdateData update{};
+    wrapper.Update(update);
     return true;
 }
 
 void Adapter::Present(const RuntimeRecord& record, RE::NiNode* parent) {
     if (!parent) return;
+    const auto report = [&](PresentationState state) {
+        if (record.visual.contentVersion == record.contentVersion &&
+            record.presentationState != static_cast<std::uint32_t>(state))
+            detail::ReportPresentation(record.configured.instance.instanceHandle, record.visualRevision, record.contentVersion, state);
+    };
     auto found = std::find_if(visuals_.begin(), visuals_.end(), [&](const auto& v) { return v.instance == record.configured.instance.instanceHandle; });
     if (found != visuals_.end() && (found->revision != record.visualRevision || found->body != bodyGeneration_ || found->content != record.contentVersion)) {
-        if (found->wrapper && found->wrapper->parent) found->wrapper->parent->DetachChild(found->wrapper.get());
+        if (found->wrapper && !DetachPresentation(*found->wrapper)) {
+            report(PresentationState::Failed);
+            return;
+        }
         visuals_.erase(found); found = visuals_.end();
     }
     if (record.availability != static_cast<std::uint32_t>(RuntimeAvailability::Available)) {
@@ -813,29 +851,12 @@ void Adapter::Present(const RuntimeRecord& record, RE::NiNode* parent) {
             visual.previewFailed = true;
             if (!holder) visual.wrapper.reset();
         }
-        if (visual.wrapper) parent->AttachChild(visual.wrapper.get(), true);
-        // The cached visual, including any failure, expires when its revisions or body change.
+        // The cached visual, including any load failure, expires when its revisions or body change.
         visuals_.push_back(std::move(visual)); found = visuals_.end() - 1;
     }
-    if (found->wrapper) {
-        auto& wrapper = *found->wrapper;
-        const auto parentTransform = parent->world;
-        if (!(parentTransform.scale > 0)) return;
-        RE::NiTransform world{};
-        auto placement = record.world;
-        detail::ApplyDragPreview(record.configured.instance.instanceHandle, placement);
-        std::copy(placement.rotation, placement.rotation + 9, &world.rotate.entry[0][0]);
-        world.translate = {placement.position[0], placement.position[1], placement.position[2]};
-        world.scale = placement.scale;
-        wrapper.local = parentTransform.Invert() * world;
-        wrapper.SetAppCulled(false);
-        RE::NiUpdateData update{};
-        wrapper.Update(update);
-    }
-    const auto state = !found->wrapper || found->previewFailed ? PresentationState::Failed : PresentationState::Ready;
-    if (record.visual.contentVersion == record.contentVersion &&
-        record.presentationState != static_cast<std::uint32_t>(state))
-        detail::ReportPresentation(record.configured.instance.instanceHandle, record.visualRevision, record.contentVersion, state);
+    const bool placed = found->wrapper && PlacePresentation(*found->wrapper, *parent, record);
+    if (found->wrapper) found->wrapper->SetAppCulled(!placed);
+    report(!placed || found->previewFailed ? PresentationState::Failed : PresentationState::Ready);
 }
 bool Adapter::SampleSpatialFrame(SpatialFrame& spatial, RE::PlayerCharacter* player, RE::NiAVObject* root,
                                  std::uint64_t epoch, const std::array<bool, 2>& observedHands) {
@@ -906,7 +927,7 @@ void Adapter::PresentFrame(SpatialFrame& spatial, RE::NiAVObject* root) {
         const bool exists = std::any_of(records.begin(), records.begin() + view.count, [&](const auto& record) {
             return record.configured.instance.instanceHandle == visual.instance;
         });
-        if (!exists && visual.wrapper && visual.wrapper->parent) visual.wrapper->parent->DetachChild(visual.wrapper.get());
+        if (!exists && visual.wrapper) DetachPresentation(*visual.wrapper);
         return !exists;
     });
 }

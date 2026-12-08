@@ -1,0 +1,36 @@
+{
+  "base": "7943a2c7e8c10e98cf24240bfe44f19c01163c07",
+  "features": [
+    "vrif-wearable-inventory-slot"
+  ],
+  "graph": {
+    "edges": [],
+    "nodes": [
+      {
+        "id": "body-slots",
+        "kind": "product"
+      },
+      {
+        "id": "vrif-wearable-inventory-slot",
+        "kind": "feature"
+      }
+    ],
+    "removeEdges": []
+  },
+  "id": "vrif-stock-grab-replacement-20261208",
+  "implementationPaths": [
+    "docs/game-adapter.md",
+    "src/game_adapter.cpp",
+    "src/main/higgs_stock_grab.cpp"
+  ],
+  "obligations": [
+    "trinity-released-provider-adapter-check"
+  ],
+  "planSha256": "c0a1ef83bb8b3557df888e8e1c45da46890920a5f09505a880853c085c4edef7",
+  "product": "body-slots",
+  "proofSha256": "28bc1b3bf037f07470f338478ac3e0c4ba65fe46f3d278d8e71d4312a3f89b4f",
+  "requirements": [
+    "trinity-released-provider-adapter"
+  ],
+  "version": 1
+}

@@ -22,6 +22,8 @@ using Interface = HiggsPluginAPI::IHiggsInterface001;
 using Clock = std::chrono::steady_clock;
 namespace vr = vr_1_0_12;
 constexpr auto kMaxFrameAge = std::chrono::milliseconds(100);
+// This released build writes one pending external pointer per physical hand.
+constexpr unsigned kSinglePendingPointerBuild = 1'101'000; // HIGGS 1.10.10
 constexpr std::array kControllerRoles{vr::TrackedControllerRole_LeftHand, vr::TrackedControllerRole_RightHand};
 
 bool Playable() {
@@ -206,7 +208,7 @@ private:
     Interface* api_{};
     const EquipmentHistory* equipmentHistory_{};
     StockControls controls_;
-    bool bindingAttempted_{};
+    bool bindingAttempted_{}, singlePendingPointer_{};
     DWORD frameThread_{};
     Clock::time_point publishedAt_{};
     StockGrabFrame published_{};
@@ -246,6 +248,7 @@ void StockGrabAdapter::Bind(Interface& api, const EquipmentHistory& equipmentHis
     api.AddDroppedCallback(OnDrop);
     api.AddGrabbedCallback(OnGrab);
     api_ = &api;
+    singlePendingPointer_ = api.GetBuildNumber() == kSinglePendingPointerBuild;
     equipmentHistory_ = &equipmentHistory;
 }
 
@@ -302,6 +305,7 @@ StockGrabAdapter::Dispatches StockGrabAdapter::SubmitGrabs(StockTrigger trigger)
         if (ReadTarget(*api_, pending.object, target) != Status::Ok || target.body != pending.body ||
             target.cell != pending.cell) continue;
         api_->GrabObject(reinterpret_cast<::TESObjectREFR*>(target.reference.get()), left);
+        // Move the reservation only after the native request pointer is replaced.
         submitted_[i] = pending.object;
         results[i].result = StockGrabDispatch::Submitted;
     }
@@ -351,14 +355,16 @@ void StockGrabAdapter::Publish(std::uint64_t epoch, std::uint64_t frame, const R
             hand.triggerDown = controls.hands[i].triggerDown;
         }
         // CanGrabObject alone can be true while an unprocessed request still
-        // exists. An observed event for the hand or loss of this exact world
+        // exists. An event for this exact submission or loss of the world
         // identity provides a concrete point to retire the reservation.
         auto& submitted = submitted_[i];
         if (HasIdentity(submitted)) {
             const auto side = i ? Right : Left;
             const auto* events = next.events;
             const bool observed = (hand.holding && hand.held == submitted) ||
-                std::any_of(events, events + next.eventCount, [side](const auto& event) { return event.physicalHand == side; });
+                std::any_of(events, events + next.eventCount, [side, &submitted](const auto& event) {
+                    return event.physicalHand == side && event.object == submitted;
+                });
             if (observed) submitted = {};
             else {
                 const auto reference = RE::TESObjectREFR::LookupByHandle(submitted.referenceHandle);
@@ -437,7 +443,8 @@ Status StockGrabAdapter::Request(const StockGrabRequest& request, bool configure
     if (request.epoch != published_.epoch || request.frame != published_.frame) return Status::Conflict;
     const auto handIndex = request.physicalHand - 1;
     const bool left = request.physicalHand == Left;
-    if (requested_[handIndex].device || HasIdentity(submitted_[handIndex]) || requested_[1 - handIndex].object == request.object ||
+    if (requested_[handIndex].device || (!singlePendingPointer_ && HasIdentity(submitted_[handIndex])) ||
+        requested_[1 - handIndex].object == request.object ||
         std::find(submitted_.begin(), submitted_.end(), request.object) != submitted_.end())
         return Status::Conflict;
     const auto& hand = published_.hands[handIndex];
