@@ -58,7 +58,7 @@ struct Candidate {
 struct Visual {
     std::uint64_t instance{}, revision{}, content{}, body{};
     RE::NiPointer<RE::NiNode> parent, wrapper;
-    bool failed{};
+    bool previewFailed{};
 };
 struct AnchorIdentity { std::uint64_t instance{}, generation{}; RE::NiPointer<RE::NiAVObject> node; std::uint64_t equipmentObservation{}; };
 struct SpatialFrame {
@@ -337,7 +337,7 @@ void Adapter::Connect() {
 #if defined(BODY_SLOTS_STOCK_HIGGS)
             if (!higgs.Find<void*>("HIGGS_QueryHandInterface") &&
                 !higgs.Find<void*>("HIGGS_QueryHandRoutingInterface"))
-                BindHiggsStockGrab(*higgs.PublicInterface());
+                BindHiggsStockGrab(*higgs.PublicInterface(), equipmentHistory_);
 #endif
             higgs.AfterVrikAndHiggs(&OnStandaloneFrame);
         } catch (...) {
@@ -498,7 +498,8 @@ void Adapter::TickStandalone() {
             standaloneObservation_ = {sizeof(GameFrameObservation), 0, epoch, spatial->frame.frame, spatial->sampledAt, 0};
 #if defined(BODY_SLOTS_STOCK_HIGGS)
             if (Now() - spatial->sampledAt <= 100'000'000)
-                PublishHiggsStockGrabFrame(epoch, spatial->frame.frame, spatial->handWorld, valid, controls);
+                PublishHiggsStockGrabFrame(epoch, spatial->frame.frame, spatial->handWorld, valid, controls,
+                                          spatial->equipmentObservation);
             else
                 InvalidateHiggsStockGrabFrame();
 #endif
@@ -761,6 +762,30 @@ void Adapter::ClearVisuals() {
     for (auto& visual : visuals_) if (visual.wrapper && visual.wrapper->parent) visual.wrapper->parent->DetachChild(visual.wrapper.get());
     visuals_.clear();
 }
+bool AttachPresentationModel(RE::NiNode& wrapper, const char* path) {
+    RE::NiPointer<RE::NiNode> source;
+    RE::BSModelDB::DBTraits::ArgsType args{};
+    if (RE::BSModelDB::Demand(path, source, args) != RE::BSResource::ErrorCode::kNone || !source)
+        return false;
+
+    RE::NiPointer<RE::NiObject> clone;
+    source->CreateDeepCopy(clone);
+    auto* node = clone ? clone->AsNode() : nullptr;
+    if (!node || node == source.get()) return false;
+
+    // Presentation must not instantiate a second physics body.
+    std::vector<RE::NiAVObject*> nodes{node};
+    for (std::size_t i = 0; i < nodes.size() && i < 4096; ++i) {
+        nodes[i]->collisionObject.reset();
+        if (auto* branch = nodes[i]->AsNode()) {
+            for (auto& child : branch->GetChildren()) if (child) nodes.push_back(child.get());
+        }
+    }
+    if (nodes.size() > 4096) return false;
+    wrapper.AttachChild(node, true);
+    return true;
+}
+
 void Adapter::Present(const RuntimeRecord& record, RE::NiNode* parent) {
     if (!parent) return;
     auto found = std::find_if(visuals_.begin(), visuals_.end(), [&](const auto& v) { return v.instance == record.configured.instance.instanceHandle; });
@@ -772,7 +797,6 @@ void Adapter::Present(const RuntimeRecord& record, RE::NiNode* parent) {
         if (found != visuals_.end() && found->wrapper) found->wrapper->SetAppCulled(true);
         return;
     }
-    if (found != visuals_.end() && found->failed) return;
     if (found == visuals_.end()) {
         const bool holder = !(record.visual.flags & 1) && record.visual.holderModel[0];
         const bool preview = detail::MayDisplayPreview(record);
@@ -782,42 +806,36 @@ void Adapter::Present(const RuntimeRecord& record, RE::NiNode* parent) {
         Visual visual{}; visual.instance = record.configured.instance.instanceHandle; visual.revision = record.visualRevision;
         visual.content = record.contentVersion; visual.body = bodyGeneration_; visual.parent.reset(parent); visual.wrapper.reset(RE::NiNode::Create(2));
         if (!visual.wrapper) return;
-        bool success = true;
-        for (const char* path : {holder ? record.visual.holderModel : "", preview ? record.visual.previewModel : ""}) {
-            if (!path[0]) continue;
-            RE::NiPointer<RE::NiNode> source;
-            RE::BSModelDB::DBTraits::ArgsType args{};
-            if (RE::BSModelDB::Demand(path, source, args) != RE::BSResource::ErrorCode::kNone || !source) { success = false; break; }
-            RE::NiPointer<RE::NiObject> clone; source->CreateDeepCopy(clone);
-            auto* node = clone ? clone->AsNode() : nullptr;
-            if (!node || node == source.get()) { success = false; break; }
-            // Presentation must not instantiate a second physics body.
-            std::vector<RE::NiAVObject*> nodes{node};
-            for (std::size_t i = 0; i < nodes.size() && i < 4096; ++i) {
-                nodes[i]->collisionObject.reset();
-                if (auto* branch = nodes[i]->AsNode()) for (auto& child : branch->GetChildren()) if (child) nodes.push_back(child.get());
-            }
-            if (nodes.size() > 4096) { success = false; break; }
-            visual.wrapper->AttachChild(node, true);
+        if (holder && !AttachPresentationModel(*visual.wrapper, record.visual.holderModel)) {
+            visual.wrapper.reset();
+        } else if (preview && !AttachPresentationModel(*visual.wrapper, record.visual.previewModel)) {
+            // Keep the holder visible, but do not claim the requested content is on display.
+            visual.previewFailed = true;
+            if (!holder) visual.wrapper.reset();
         }
-        if (!success) {
-            detail::ReportPresentation(visual.instance, record.visualRevision, record.contentVersion, PresentationState::Failed);
-            visual.wrapper.reset(); visual.failed = true; visuals_.push_back(std::move(visual)); return;
-        }
-        parent->AttachChild(visual.wrapper.get(), true);
+        if (visual.wrapper) parent->AttachChild(visual.wrapper.get(), true);
+        // The cached visual, including any failure, expires when its revisions or body change.
         visuals_.push_back(std::move(visual)); found = visuals_.end() - 1;
     }
-    auto& wrapper = *found->wrapper;
-    const auto parentTransform = parent->world;
-    if (!(parentTransform.scale > 0)) return;
-    RE::NiTransform world{};
-    auto placement=record.world;detail::ApplyDragPreview(record.configured.instance.instanceHandle,placement);
-    std::copy(placement.rotation, placement.rotation + 9, &world.rotate.entry[0][0]);
-    world.translate = {placement.position[0], placement.position[1], placement.position[2]}; world.scale = placement.scale;
-    wrapper.local = parentTransform.Invert() * world;
-    wrapper.SetAppCulled(false);
-    RE::NiUpdateData update{}; wrapper.Update(update);
-    detail::ReportPresentation(record.configured.instance.instanceHandle, record.visualRevision, record.contentVersion, PresentationState::Ready);
+    if (found->wrapper) {
+        auto& wrapper = *found->wrapper;
+        const auto parentTransform = parent->world;
+        if (!(parentTransform.scale > 0)) return;
+        RE::NiTransform world{};
+        auto placement = record.world;
+        detail::ApplyDragPreview(record.configured.instance.instanceHandle, placement);
+        std::copy(placement.rotation, placement.rotation + 9, &world.rotate.entry[0][0]);
+        world.translate = {placement.position[0], placement.position[1], placement.position[2]};
+        world.scale = placement.scale;
+        wrapper.local = parentTransform.Invert() * world;
+        wrapper.SetAppCulled(false);
+        RE::NiUpdateData update{};
+        wrapper.Update(update);
+    }
+    const auto state = !found->wrapper || found->previewFailed ? PresentationState::Failed : PresentationState::Ready;
+    if (record.visual.contentVersion == record.contentVersion &&
+        record.presentationState != static_cast<std::uint32_t>(state))
+        detail::ReportPresentation(record.configured.instance.instanceHandle, record.visualRevision, record.contentVersion, state);
 }
 bool Adapter::SampleSpatialFrame(SpatialFrame& spatial, RE::PlayerCharacter* player, RE::NiAVObject* root,
                                  std::uint64_t epoch, const std::array<bool, 2>& observedHands) {

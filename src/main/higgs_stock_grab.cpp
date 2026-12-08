@@ -5,6 +5,7 @@
 
 #include "higgs_stock_grab.h"
 #include "body_slots_runtime_api.h"
+#include "equipment_history.h"
 #include "higgsinterface001.h"
 #include "openvr_1_0_12.h"
 
@@ -72,6 +73,14 @@ GripMode ReadGripMode(Interface& api) {
     return GripMode::Unavailable;
 }
 
+StockTrigger ReadTrigger(Interface& api) {
+    double value{};
+    if (!api.GetSettingDouble("EnableTrigger", value)) return StockTrigger::Unavailable;
+    if (value == 0) return StockTrigger::Disabled;
+    if (value == 1) return StockTrigger::Enabled;
+    return StockTrigger::Unavailable;
+}
+
 class StockControls {
 public:
     void Initialize(Interface& api) {
@@ -84,8 +93,8 @@ public:
                 autoProfiles_[i] = Profile(*system, Device(*system, kControllerRoles[i]));
     }
 
-    StockGrabInput Read(Interface& api) const {
-        StockGrabInput result{};
+    StockGrabInput Read(Interface& api, StockTrigger trigger) const {
+        StockGrabInput result{{}, trigger};
         double enabled{};
         // The native hand picks its grip method at DataLoaded. Never turn a
         // setting change or a disabled grip into a physical release.
@@ -93,7 +102,7 @@ public:
             !api.GetSettingDouble("EnableGrip", enabled) || enabled != 1) return result;
         auto* system = OpenVRSystem();
         if (!system) return result;
-        for (std::size_t i = 0; i < result.size(); ++i) {
+        for (std::size_t i = 0; i < result.hands.size(); ++i) {
             const auto device = Device(*system, kControllerRoles[i]);
             if (!device) continue;
             auto useTouch = mode_ == GripMode::Touch;
@@ -105,7 +114,7 @@ public:
             vr::VRControllerState_t state{};
             if (!system->GetControllerState(device - 1, &state, sizeof(state))) continue;
             const auto gripBits = useTouch ? state.ulButtonTouched : state.ulButtonPressed;
-            result[i] = {device, (gripBits & vr::ButtonMaskFromId(vr::k_EButton_Grip)) ? 1u : 0u,
+            result.hands[i] = {device, (gripBits & vr::ButtonMaskFromId(vr::k_EButton_Grip)) ? 1u : 0u,
                 (state.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_SteamVR_Trigger)) ? 1u : 0u};
         }
         return result;
@@ -158,17 +167,18 @@ Status ReadTarget(Interface& api, const StockGrabIdentity& identity, GrabTarget&
 
 class StockGrabAdapter final {
 public:
-    void Bind(Interface& api);
+    void Bind(Interface& api, const EquipmentHistory&);
     void InitializeControls();
     StockGrabInput ReadControls();
     void BeginFrame();
     void Record(StockGrabEventKind kind, bool left, ::TESObjectREFR* object);
     void Publish(std::uint64_t epoch, std::uint64_t frame, const RuntimeTransform* handWorld,
-                 std::uint32_t validMask, const StockGrabInput& controls);
+                 std::uint32_t validMask, const StockGrabInput& controls, std::uint64_t equipmentObservation);
     void Invalidate();
-    Status Copy(StockGrabFrame& output);
-    Status Request(const StockGrabRequest& request);
+    Status Copy(StockGrabFrame& output, bool configured);
+    Status Request(const StockGrabRequest& request, bool configured, std::uint32_t equipment = 0);
     Status CopyDispatch(const StockGrabRequest& request, StockGrabDispatch& result);
+    Status ValidateEquipment(std::uint64_t epoch, std::uint64_t frame, std::uint32_t form);
 
 private:
     struct QueuedGrab {
@@ -176,6 +186,9 @@ private:
         std::uint32_t device{};
         const RE::NiAVObject* body{};
         const RE::TESObjectCELL* cell{};
+        std::uint32_t equipment{};
+        std::uint64_t equipmentObservation{};
+        StockTrigger expectedTrigger{StockTrigger::Unavailable}; // Unavailable denotes the raw request route.
     };
 
     struct Dispatch {
@@ -184,12 +197,14 @@ private:
     };
     using Dispatches = std::array<Dispatch, 2>;
 
-    Dispatches SubmitGrabs();
+    Dispatches SubmitGrabs(StockTrigger trigger);
     void ClearFrame();
     bool Fresh() const;
+    Status CheckEquipment(std::uint32_t form, std::uint64_t captured) const;
 
     std::mutex mutex_;
     Interface* api_{};
+    const EquipmentHistory* equipmentHistory_{};
     StockControls controls_;
     bool bindingAttempted_{};
     DWORD frameThread_{};
@@ -197,7 +212,11 @@ private:
     StockGrabFrame published_{};
     StockGrabFrame pending_{};
     std::array<QueuedGrab, 2> requested_{};
+    std::array<StockGrabIdentity, 2> submitted_{};
     Dispatches pendingDispatches_{}, publishedDispatches_{};
+    StockTrigger priorTrigger_{StockTrigger::Unavailable}, preTrigger_{StockTrigger::Unavailable},
+        postTrigger_{StockTrigger::Unavailable}, configuredTrigger_{StockTrigger::Unavailable};
+    std::uint64_t publishedEquipmentObservation_{};
 };
 
 StockGrabAdapter& State() {
@@ -217,7 +236,7 @@ void OnGrab(bool left, ::TESObjectREFR* object) noexcept {
     try { State().Record(StockGrabEventKind::Grabbed, left, object); } catch (...) { InvalidateHiggsStockGrabFrame(); }
 }
 
-void StockGrabAdapter::Bind(Interface& api) {
+void StockGrabAdapter::Bind(Interface& api, const EquipmentHistory& equipmentHistory) {
     std::lock_guard lock(mutex_);
     if (bindingAttempted_) return;
     // API001 has no unsubscribe. If registration fails halfway, existing
@@ -227,6 +246,7 @@ void StockGrabAdapter::Bind(Interface& api) {
     api.AddDroppedCallback(OnDrop);
     api.AddGrabbedCallback(OnGrab);
     api_ = &api;
+    equipmentHistory_ = &equipmentHistory;
 }
 
 void StockGrabAdapter::InitializeControls() {
@@ -236,7 +256,7 @@ void StockGrabAdapter::InitializeControls() {
 
 StockGrabInput StockGrabAdapter::ReadControls() {
     std::lock_guard lock(mutex_);
-    return api_ && Playable() ? controls_.Read(*api_) : StockGrabInput{};
+    return api_ && Playable() ? controls_.Read(*api_, ReadTrigger(*api_)) : StockGrabInput{};
 }
 
 void StockGrabAdapter::BeginFrame() {
@@ -244,6 +264,8 @@ void StockGrabAdapter::BeginFrame() {
     const bool complete = api_ && frameThread_ == GetCurrentThreadId() && Fresh() && Playable();
     StockGrabFrame next{};
     Dispatches dispatches{};
+    const auto before = complete ? ReadTrigger(*api_) : StockTrigger::Unavailable;
+    const auto prior = postTrigger_;
     if (complete) {
         next.epoch = published_.epoch;
         next.frame = published_.frame;
@@ -251,28 +273,36 @@ void StockGrabAdapter::BeginFrame() {
         std::copy_n(published_.hands, 2, next.before);
         ObserveHiggsHand(next.before[0], *api_, true);
         ObserveHiggsHand(next.before[1], *api_, false);
-        dispatches = SubmitGrabs();
+        dispatches = SubmitGrabs(before);
     }
     ClearFrame();
     pending_ = next;
     pendingDispatches_ = dispatches;
+    priorTrigger_ = prior;
+    preTrigger_ = before;
 }
 
-StockGrabAdapter::Dispatches StockGrabAdapter::SubmitGrabs() {
+StockGrabAdapter::Dispatches StockGrabAdapter::SubmitGrabs(StockTrigger trigger) {
     Dispatches results{};
     if (!requested_[0].device && !requested_[1].device) return results;
-    const auto controls = controls_.Read(*api_);
+    const auto controls = controls_.Read(*api_, trigger);
     for (std::size_t i = 0; i < requested_.size(); ++i) {
         const auto& pending = requested_[i];
-        const auto& control = controls[i];
+        const auto& control = controls.hands[i];
         const bool left = i == 0;
         if (!pending.device) continue;
         results[i] = {pending.object, StockGrabDispatch::NotSubmitted};
-        if (control.device != pending.device || !control.gripDown || control.triggerDown || !api_->CanGrabObject(left)) continue;
+        const auto expected = pending.expectedTrigger;
+        if (expected != StockTrigger::Unavailable && expected != trigger) continue;
+        const bool triggerDown = control.triggerDown && expected != StockTrigger::Disabled;
+        if (control.device != pending.device || !control.gripDown || triggerDown ||
+            !api_->CanGrabObject(left) || CheckEquipment(pending.equipment, pending.equipmentObservation) != Status::Ok ||
+            std::find(submitted_.begin(), submitted_.end(), pending.object) != submitted_.end()) continue;
         GrabTarget target{};
         if (ReadTarget(*api_, pending.object, target) != Status::Ok || target.body != pending.body ||
             target.cell != pending.cell) continue;
         api_->GrabObject(reinterpret_cast<::TESObjectREFR*>(target.reference.get()), left);
+        submitted_[i] = pending.object;
         results[i].result = StockGrabDispatch::Submitted;
     }
     return results;
@@ -294,7 +324,7 @@ void StockGrabAdapter::Record(StockGrabEventKind kind, bool left, ::TESObjectREF
 }
 
 void StockGrabAdapter::Publish(std::uint64_t epoch, std::uint64_t frame, const RuntimeTransform* handWorld,
-                               std::uint32_t validMask, const StockGrabInput& controls) {
+                               std::uint32_t validMask, const StockGrabInput& controls, std::uint64_t equipmentObservation) {
     std::lock_guard lock(mutex_);
     const auto thread = GetCurrentThreadId();
     if (!api_ || !epoch || !frame || (frameThread_ && frameThread_ != thread) || !Playable()) {
@@ -305,6 +335,8 @@ void StockGrabAdapter::Publish(std::uint64_t epoch, std::uint64_t frame, const R
     const bool consecutive = pending_.epoch == epoch && pending_.frame == frame - 1;
     auto next = consecutive && pending_.eventsComplete ? pending_ : StockGrabFrame{};
     const auto dispatches = consecutive ? pendingDispatches_ : Dispatches{};
+    const auto configured = next.eventsComplete && priorTrigger_ == preTrigger_ && preTrigger_ == controls.trigger
+        ? controls.trigger : StockTrigger::Unavailable;
     ClearFrame();
     next.structSize = sizeof(next);
     next.version = kStockGrabApiVersion;
@@ -313,10 +345,27 @@ void StockGrabAdapter::Publish(std::uint64_t epoch, std::uint64_t frame, const R
     for (unsigned i = 0; i < 2; ++i) {
         auto& hand = next.hands[i];
         ObserveHiggsHand(hand, *api_, i == 0);
-        if (controls[i].device) {
-            hand.device = controls[i].device;
-            hand.gripDown = controls[i].gripDown ? 1u : 0u;
-            hand.triggerDown = controls[i].triggerDown ? 1u : 0u;
+        if (controls.hands[i].device) {
+            hand.device = controls.hands[i].device;
+            hand.gripDown = controls.hands[i].gripDown;
+            hand.triggerDown = controls.hands[i].triggerDown;
+        }
+        // CanGrabObject alone can be true while an unprocessed request still
+        // exists. An observed event for the hand or loss of this exact world
+        // identity provides a concrete point to retire the reservation.
+        auto& submitted = submitted_[i];
+        if (HasIdentity(submitted)) {
+            const auto side = i ? Right : Left;
+            const auto* end = next.events + next.eventCount;
+            const bool observed = (hand.holding && hand.held == submitted) ||
+                std::any_of(next.events, end, [side](const auto& event) { return event.physicalHand == side; });
+            if (observed) submitted = {};
+            else {
+                const auto reference = RE::TESObjectREFR::LookupByHandle(submitted.referenceHandle);
+                const auto* base = reference ? reference->GetBaseObject() : nullptr;
+                if (!base || reference->GetFormID() != submitted.referenceFormId || base->GetFormID() != submitted.baseFormId)
+                    submitted = {};
+            }
         }
         if (handWorld && (validMask & (1u << i))) {
             const auto& position = handWorld[i].position;
@@ -329,6 +378,9 @@ void StockGrabAdapter::Publish(std::uint64_t epoch, std::uint64_t frame, const R
     frameThread_ = thread;
     published_ = next;
     publishedDispatches_ = dispatches;
+    postTrigger_ = controls.trigger;
+    configuredTrigger_ = configured;
+    publishedEquipmentObservation_ = equipmentObservation;
     publishedAt_ = Clock::now();
 }
 
@@ -338,6 +390,8 @@ void StockGrabAdapter::ClearFrame() {
     requested_ = {};
     pendingDispatches_ = {};
     publishedDispatches_ = {};
+    priorTrigger_ = preTrigger_ = postTrigger_ = configuredTrigger_ = StockTrigger::Unavailable;
+    publishedEquipmentObservation_ = 0;
 }
 
 void StockGrabAdapter::Invalidate() {
@@ -349,28 +403,56 @@ bool StockGrabAdapter::Fresh() const {
     return published_.frame && Clock::now() - publishedAt_ <= kMaxFrameAge;
 }
 
-Status StockGrabAdapter::Copy(StockGrabFrame& output) {
+Status StockGrabAdapter::CheckEquipment(std::uint32_t form, std::uint64_t captured) const {
+    if (!form) return Status::Ok;
+    if (!equipmentHistory_) return Status::Unavailable;
+    const auto history = equipmentHistory_->Since(form, captured);
+    if (history == EquipmentHistory::Change::Unknown) return Status::Unavailable;
+    auto* player = RE::PlayerCharacter::GetSingleton();
+    return history == EquipmentHistory::Change::Unchanged && player && player->GetWornArmor(form, true)
+        ? Status::Ok : Status::Conflict;
+}
+
+Status StockGrabAdapter::ValidateEquipment(std::uint64_t epoch, std::uint64_t frame, std::uint32_t form) {
     std::lock_guard lock(mutex_);
-    if (!Fresh()) return Status::Unavailable;
+    if (GetCurrentThreadId() != frameThread_ || !Fresh() || !Playable()) return Status::Unavailable;
+    if (epoch != published_.epoch || frame != published_.frame) return Status::Conflict;
+    return CheckEquipment(form, publishedEquipmentObservation_);
+}
+
+Status StockGrabAdapter::Copy(StockGrabFrame& output, bool configured) {
+    std::lock_guard lock(mutex_);
+    if (!Fresh() || (configured && configuredTrigger_ == StockTrigger::Unavailable)) return Status::Unavailable;
     output = published_;
+    if (configured && configuredTrigger_ == StockTrigger::Disabled) {
+        for (auto& hand : output.before) hand.triggerDown = 0;
+        for (auto& hand : output.hands) hand.triggerDown = 0;
+    }
     return Status::Ok;
 }
 
-Status StockGrabAdapter::Request(const StockGrabRequest& request) {
+Status StockGrabAdapter::Request(const StockGrabRequest& request, bool configured, std::uint32_t equipment) {
     std::lock_guard lock(mutex_);
     if (GetCurrentThreadId() != frameThread_ || !Fresh() || !Playable()) return Status::Unavailable;
     if (request.epoch != published_.epoch || request.frame != published_.frame) return Status::Conflict;
     const auto handIndex = request.physicalHand - 1;
     const bool left = request.physicalHand == Left;
-    if (requested_[handIndex].device || requested_[1 - handIndex].object == request.object)
+    if (requested_[handIndex].device || HasIdentity(submitted_[handIndex]) || requested_[1 - handIndex].object == request.object ||
+        std::find(submitted_.begin(), submitted_.end(), request.object) != submitted_.end())
         return Status::Conflict;
     const auto& hand = published_.hands[handIndex];
-    if (!hand.device || !hand.gripDown || hand.triggerDown || !hand.canGrab || !api_->CanGrabObject(left))
+    const auto expected = configured ? configuredTrigger_ : StockTrigger::Unavailable;
+    const bool triggerDown = hand.triggerDown && expected != StockTrigger::Disabled;
+    if ((configured && expected == StockTrigger::Unavailable) || !hand.device || !hand.gripDown || triggerDown ||
+        !hand.canGrab || !api_->CanGrabObject(left))
         return Status::Unavailable;
+    const auto worn = CheckEquipment(equipment, publishedEquipmentObservation_);
+    if (worn != Status::Ok) return worn;
     GrabTarget target{};
     const auto status = ReadTarget(*api_, request.object, target);
     if (status != Status::Ok) return status;
-    requested_[handIndex] = {request.object, hand.device, target.body, target.cell};
+    requested_[handIndex] = {request.object, hand.device, target.body, target.cell, equipment,
+                            publishedEquipmentObservation_, expected};
     return Status::Ok;
 }
 
@@ -384,10 +466,11 @@ Status StockGrabAdapter::CopyDispatch(const StockGrabRequest& request, StockGrab
     return Status::Ok;
 }
 
+template<bool Configured = false>
 Status BS_CALL CopyFrame(StockGrabFrame* output) noexcept {
     if (!output || output->structSize != sizeof(*output) || output->version != kStockGrabApiVersion)
         return Status::InvalidArgument;
-    try { return State().Copy(*output); } catch (...) { return Status::InternalError; }
+    try { return State().Copy(*output, Configured); } catch (...) { return Status::InternalError; }
 }
 
 bool ValidRequest(const StockGrabRequest* request) noexcept {
@@ -398,7 +481,17 @@ bool ValidRequest(const StockGrabRequest* request) noexcept {
 
 Status BS_CALL RequestGrab(const StockGrabRequest* request) noexcept {
     if (!ValidRequest(request)) return Status::InvalidArgument;
-    try { return State().Request(*request); } catch (...) { return Status::InternalError; }
+    try { return State().Request(*request, false); } catch (...) { return Status::InternalError; }
+}
+
+Status BS_CALL RequestConfiguredGrab(const StockGrabRequest* request, std::uint32_t equipment) noexcept {
+    if (!ValidRequest(request)) return Status::InvalidArgument;
+    try { return State().Request(*request, true, equipment); } catch (...) { return Status::InternalError; }
+}
+
+Status BS_CALL ValidateEquipment(std::uint64_t epoch, std::uint64_t frame, std::uint32_t form) noexcept {
+    if (!epoch || !frame || !form) return Status::InvalidArgument;
+    try { return State().ValidateEquipment(epoch, frame, form); } catch (...) { return Status::InternalError; }
 }
 
 Status BS_CALL CopyDispatch(const StockGrabRequest* request, StockGrabDispatch* result) noexcept {
@@ -407,8 +500,8 @@ Status BS_CALL CopyDispatch(const StockGrabRequest* request, StockGrabDispatch* 
 }
 } // namespace
 
-void BindHiggsStockGrab(HiggsPluginAPI::IHiggsInterface001& api) {
-    State().Bind(api);
+void BindHiggsStockGrab(HiggsPluginAPI::IHiggsInterface001& api, const EquipmentHistory& equipmentHistory) {
+    State().Bind(api, equipmentHistory);
 }
 
 void InitializeHiggsStockControls() noexcept {
@@ -420,8 +513,8 @@ StockGrabInput ReadHiggsStockControls() noexcept {
 }
 
 void PublishHiggsStockGrabFrame(std::uint64_t epoch, std::uint64_t frame, const RuntimeTransform* handWorld,
-                               std::uint32_t validMask, const StockGrabInput& controls) {
-    State().Publish(epoch, frame, handWorld, validMask, controls);
+                               std::uint32_t validMask, const StockGrabInput& controls, std::uint64_t equipmentObservation) {
+    State().Publish(epoch, frame, handWorld, validMask, controls, equipmentObservation);
 }
 
 void InvalidateHiggsStockGrabFrame() noexcept {
@@ -429,8 +522,11 @@ void InvalidateHiggsStockGrabFrame() noexcept {
 }
 
 const StockGrabApi* QueryStockGrabApi(std::uint32_t version, std::uint32_t size) noexcept {
-    static const StockGrabApi api{sizeof(StockGrabApi), kStockGrabApiVersion, CopyFrame, RequestGrab};
-    static const StockGrabApi2 api2{{sizeof(StockGrabApi2), kStockGrabDispatchApiVersion, CopyFrame, RequestGrab}, CopyDispatch};
+    static const StockGrabApi api{sizeof(StockGrabApi), kStockGrabApiVersion, CopyFrame<>, RequestGrab};
+    static const StockGrabApi2 api2{{sizeof(StockGrabApi2), kStockGrabDispatchApiVersion, CopyFrame<>, RequestGrab}, CopyDispatch};
+    static const StockGrabApi3 api3{{{sizeof(StockGrabApi3), kStockGrabConfiguredApiVersion, CopyFrame<>, RequestGrab}, CopyDispatch},
+        CopyFrame<true>, RequestConfiguredGrab, ValidateEquipment};
+    if (version == kStockGrabConfiguredApiVersion && size == sizeof(api3)) return &api3.base.base;
     if (version == kStockGrabDispatchApiVersion && size == sizeof(api2)) return &api2.base;
     return version == api.version && size == api.structSize ? &api : nullptr;
 }

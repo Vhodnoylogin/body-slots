@@ -5,6 +5,7 @@
 namespace body_slots {
 constexpr std::uint32_t kStockGrabApiVersion = 1;
 constexpr std::uint32_t kStockGrabDispatchApiVersion = 2;
+constexpr std::uint32_t kStockGrabConfiguredApiVersion = 3;
 constexpr std::uint32_t kMaxStockGrabEvents = 16;
 
 enum class StockGrabEventKind : std::uint32_t { Dropped = 1, Grabbed = 2 };
@@ -67,7 +68,23 @@ struct StockGrabApi2 {
     Status (BS_CALL *CopyDispatch)(const StockGrabRequest*, StockGrabDispatch*);
 };
 
+struct StockGrabApi3 {
+    StockGrabApi2 base;
+    // Same copied frame as CopyFrame, with triggerDown interpreted using
+    // HIGGS EnableTrigger. The copied frame still uses version 1. Returns
+    // Unavailable across an unobserved or changed policy.
+    Status (BS_CALL *CopyConfiguredFrame)(StockGrabFrame*);
+    // Same exact request and dispatch receipt. A nonzero armor FormID must
+    // still be worn within the same observed equipment episode, including
+    // immediately before native submission.
+    Status (BS_CALL *RequestConfiguredGrab)(const StockGrabRequest*, std::uint32_t requiredEquipmentFormId);
+    // Check current worn state and continuous equipment history for the exact
+    // published frame. Consumers performing their own effect check this first.
+    Status (BS_CALL *ValidateEquipment)(std::uint64_t epoch, std::uint64_t frame, std::uint32_t form);
+};
+
 static_assert(sizeof(StockGrabFrame) == 544 && sizeof(StockGrabRequest) == 40);
+static_assert(sizeof(StockGrabApi) == 24 && sizeof(StockGrabApi2) == 32 && sizeof(StockGrabApi3) == 56);
 static_assert(sizeof(StockGrabApi) == 24 && sizeof(StockGrabApi2) == 32);
 static_assert(std::is_trivially_copyable_v<StockGrabFrame>);
 using QueryStockGrabInterface = const StockGrabApi* (BS_CALL *)(std::uint32_t, std::uint32_t);

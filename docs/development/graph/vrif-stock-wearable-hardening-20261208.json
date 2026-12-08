@@ -1,0 +1,39 @@
+{
+  "base": "6516b68d067fdc8515fcdd01f7a1400a168a567a",
+  "features": [
+    "vrif-wearable-inventory-slot"
+  ],
+  "graph": {
+    "edges": [],
+    "nodes": [
+      {
+        "id": "body-slots",
+        "kind": "product"
+      },
+      {
+        "id": "vrif-wearable-inventory-slot",
+        "kind": "feature"
+      }
+    ],
+    "removeEdges": []
+  },
+  "id": "vrif-stock-wearable-hardening-20261208",
+  "implementationPaths": [
+    "docs/game-adapter.md",
+    "docs/runtime.md",
+    "include/body_slots_stock_grab_api.h",
+    "src/game_adapter.cpp",
+    "src/main/higgs_stock_grab.cpp",
+    "src/main/higgs_stock_grab.h"
+  ],
+  "obligations": [
+    "trinity-released-provider-adapter-check"
+  ],
+  "planSha256": "257a1a4562741c0b601c258859e8f17783d2e4075c7f227671750b2bf932d07f",
+  "product": "body-slots",
+  "proofSha256": "4c222ca9c2ba6236b05fa018c2f264ec16109d1716b467d71f78a915f275c692",
+  "requirements": [
+    "trinity-released-provider-adapter"
+  ],
+  "version": 1
+}
