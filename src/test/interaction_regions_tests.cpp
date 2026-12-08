@@ -187,6 +187,34 @@ void StandaloneWorldLifecycle() {
     scene.save = approvedSave; CHECK(phase() > epoch);
     source.BeforeReset(f.save); CHECK(!phase() && f.Copy().empty());
 }
+void StockInitialScene() {
+    StandaloneRegionScope scope;
+    int body{}, world{}, other{};
+    const StandaloneRegionScope::Scene valid{1, &body, &world, 7};
+    CHECK(!scope.ObserveInitialScene(valid) && !scope.Playable());
+    scope.EnableInitialScene(1);
+    CHECK(!scope.ObserveInitialScene(valid));
+    CHECK(!scope.ObserveInitialScene({2, &body, &world, 7}));
+    CHECK(!scope.ObserveInitialScene(valid));
+    CHECK(!scope.ObserveInitialScene({}));
+    CHECK(!scope.ObserveInitialScene(valid));
+    CHECK(!scope.ObserveInitialScene({1, &other, &world, 7}));
+    CHECK(!scope.ObserveInitialScene(valid));
+    CHECK(scope.ObserveInitialScene(valid) == 1 && scope.Playable());
+    CHECK(!scope.AwaitingInitialScene() && scope.Observe(valid) == 1);
+    scope.BeforeReset(1);
+    scope.LoadFinished(false, 2);
+    scope.EnableInitialScene(2);
+    CHECK(!scope.ObserveInitialScene({2, &body, &world, 7}) && !scope.Playable());
+
+    StandaloneRegionScope resetBeforePublication;
+    resetBeforePublication.EnableInitialScene(1);
+    CHECK(!resetBeforePublication.ObserveInitialScene(valid));
+    resetBeforePublication.BeforeReset(1);
+    CHECK(!resetBeforePublication.ObserveInitialScene(valid));
+    resetBeforePublication.LoadFinished(true, 2);
+    CHECK(resetBeforePublication.Observe({2, &body, &world, 7}) != 0);
+}
 void OwnershipRevisionAndCopies() {
     Fixture f; auto s=f.Spec(); InteractionRegionRecord unchanged{}; unchanged.regionId=999;
     CHECK(regions.UpsertRegion(f.other,&s,0,&unchanged)==Status::Unauthorized); CHECK(unchanged.regionId==999);
@@ -285,7 +313,7 @@ void Capacities() {
 } // namespace
 int main() {
     try {
-        GeometryAndHysteresis(); DwellAndDiscontinuities(); InvalidSamplesAndScopes(); RegistrySaveReset(); StandaloneWorldLifecycle(); OwnershipRevisionAndCopies(); IndependentPairsAndLeaseRelease(); ReorderedBatchCommitsTogether(); RolledBackReleasePreservesRows(); Capacities();
+        GeometryAndHysteresis(); DwellAndDiscontinuities(); InvalidSamplesAndScopes(); RegistrySaveReset(); StandaloneWorldLifecycle(); StockInitialScene(); OwnershipRevisionAndCopies(); IndependentPairsAndLeaseRelease(); ReorderedBatchCommitsTogether(); RolledBackReleasePreservesRows(); Capacities();
         std::cout<<"interaction region checks: "<<checks<<" passed\n"; return 0;
     } catch(const std::exception& e) { std::cerr<<e.what()<<'\n'; return 1; }
 }

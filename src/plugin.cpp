@@ -16,9 +16,6 @@
 #if defined(BODY_SLOTS_WITH_GAME_ADAPTER)
 #include "game_adapter.h"
 #endif
-#if defined(BODY_SLOTS_STOCK_HIGGS)
-#include "main/higgs_stock_grab.h"
-#endif
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -153,7 +150,7 @@ void OnMessage(SKSEMessagingInterface::Message* message) noexcept {
         }
 #if defined(BODY_SLOTS_STOCK_HIGGS)
         if (message->type == SKSEMessagingInterface::kMessage_DataLoaded) {
-            body_slots::game::InitializeHiggsStockControls(); return;
+            body_slots::game::OnStockDataLoaded(); return;
         }
 #endif
         if (message->type == SKSEMessagingInterface::kMessage_PostLoadGame) {

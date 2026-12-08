@@ -14,17 +14,39 @@ public:
         const void* world{};
         std::uint32_t cell{};
         bool operator==(const Scene&) const = default;
+        bool Complete() const noexcept { return save && body && world && cell; }
     };
 
     bool Playable() const noexcept { return playableSave_ != 0; }
+    bool AwaitingInitialScene() const noexcept { return initialSave_ != 0; }
+
+    void EnableInitialScene(std::uint64_t save) noexcept {
+        if (!initialClosed_ && !initialSave_) initialSave_ = save;
+    }
+
+    std::uint64_t ObserveInitialScene(Scene scene) noexcept {
+        if (!initialSave_ || scene.save != initialSave_ || !scene.Complete()) {
+            initialScene_ = {};
+            return 0;
+        }
+        if (scene != initialScene_) {
+            initialScene_ = scene;
+            return 0;
+        }
+        playableSave_ = scene.save;
+        CloseInitialScene();
+        return Observe(scene);
+    }
 
     void BeforeReset(std::uint64_t currentSave) noexcept {
+        CloseInitialScene();
         saveBeforeReset_ = currentSave;
         playableSave_ = 0;
         scene_ = {};
     }
 
     void LoadFinished(bool success, std::uint64_t currentSave) noexcept {
+        CloseInitialScene();
         playableSave_ = success && saveBeforeReset_ && currentSave != saveBeforeReset_ ? currentSave : 0;
         saveBeforeReset_ = 0;
         scene_ = {};
@@ -37,7 +59,7 @@ public:
     }
 
     std::uint64_t Observe(Scene scene) noexcept {
-        if (!playableSave_ || scene.save != playableSave_ || !scene.body || !scene.world || !scene.cell) {
+        if (scene.save != playableSave_ || !scene.Complete()) {
             scene_ = {};
             return 0;
         }
@@ -48,8 +70,14 @@ public:
     }
 
 private:
-    std::uint64_t playableSave_{};
-    Scene scene_{};
-    std::uint64_t epoch_{}, saveBeforeReset_{};
+    void CloseInitialScene() noexcept {
+        initialClosed_ = true;
+        initialSave_ = 0;
+        initialScene_ = {};
+    }
+
+    Scene scene_{}, initialScene_{};
+    std::uint64_t playableSave_{}, epoch_{}, saveBeforeReset_{}, initialSave_{};
+    bool initialClosed_{};
 };
 }

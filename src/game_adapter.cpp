@@ -83,6 +83,13 @@ public:
         SKSE::Init(static_cast<const SKSE::LoadInterface*>(skse));
     }
     void Connect();
+#if defined(BODY_SLOTS_STOCK_HIGGS)
+    void OnStockDataLoaded() {
+        InitializeHiggsStockControls();
+        std::lock_guard lock(mutex_);
+        standaloneScope_.EnableInitialScene(detail::CurrentSaveGeneration());
+    }
+#endif
     void Reset() {
         std::lock_guard lock(mutex_);
         standaloneObservation_ = {};
@@ -425,6 +432,7 @@ void Adapter::OnStandaloneFrame() noexcept {
         {
             std::lock_guard lock(adapter.mutex_);
             adapter.standaloneScope_.Observe({});
+            if (adapter.standaloneScope_.AwaitingInitialScene()) adapter.standaloneScope_.ObserveInitialScene({});
             adapter.standaloneObservation_ = {};
 #if defined(BODY_SLOTS_STOCK_HIGGS)
             InvalidateHiggsStockGrabFrame();
@@ -447,24 +455,55 @@ void Adapter::ConnectReleaseInput(){
     }
 }
 #endif
+#if defined(BODY_SLOTS_STOCK_HIGGS)
+bool InitialGameplayScene(const vrik::Scene& scene) {
+    auto* ui = RE::UI::GetSingleton();
+    if (!ui || !scene.player || scene.player->GetFormID() != 0x14 || !scene.root || !scene.root->AsNode() ||
+        !scene.cell || ui->GameIsPaused()) return false;
+    const auto* editorId = scene.cell->GetFormEditorID();
+    if (!editorId || !*editorId || !_stricmp(editorId, "VRPlayroom") || !_stricmp(editorId, "VRPlayroom01"))
+        return false;
+    for (const auto* name : {"Main Menu", "Loading Menu", "RaceSex Menu", "CalibrationOptionMenu",
+                             "MessageBoxMenu", "Fader Menu", "Console"})
+        if (ui->IsMenuOpen(name)) return false;
+    return true;
+}
+#endif
+
 void Adapter::TickStandalone() {
     RE::PlayerCharacter* player{};
     RE::NiAVObject* body{};
+    RE::TESObjectCELL* cell{};
     RE::bhkWorld* world{};
     std::uint64_t epoch{}, save{};
+    bool retainInitialScene{};
     {
         std::lock_guard lock(mutex_);
         if (!standaloneConnected_) return;
         standaloneObservation_ = {};
-        epoch = standaloneScope_.ObserveFrame([&]() -> detail::StandaloneRegionScope::Scene {
+        const auto readScene = [&]() -> detail::StandaloneRegionScope::Scene {
             const auto scene = vrik::ReadPlayerScene();
             player = scene.player;
             body = scene.root;
-            auto* cell = scene.cell;
+            cell = scene.cell;
             world = cell && cell->IsAttached() ? cell->GetbhkWorld() : nullptr;
             save = detail::CurrentSaveGeneration();
             return {save, body, world, cell ? cell->GetFormID() : 0};
-        });
+        };
+#if defined(BODY_SLOTS_STOCK_HIGGS)
+        if (standaloneScope_.AwaitingInitialScene()) {
+            try {
+                const auto candidate = readScene();
+                retainInitialScene = candidate.Complete() && InitialGameplayScene({player, body, cell});
+                epoch = standaloneScope_.ObserveInitialScene(retainInitialScene ? candidate : detail::StandaloneRegionScope::Scene{});
+            } catch (...) {
+                standaloneScope_.ObserveInitialScene({});
+            }
+        } else
+#endif
+        {
+            epoch = standaloneScope_.ObserveFrame(readScene);
+        }
     }
     if (standaloneEpoch_ != epoch) {
         if (reader_) {
@@ -474,8 +513,8 @@ void Adapter::TickStandalone() {
         standaloneEpoch_ = epoch;
     }
     // A missing/failed observation drops these references only on the main thread.
-    standaloneBody_.reset(epoch ? body : nullptr);
-    standaloneWorld_.reset(epoch ? world : nullptr);
+    standaloneBody_.reset(epoch || retainInitialScene ? body : nullptr);
+    standaloneWorld_.reset(epoch || retainInitialScene ? world : nullptr);
     detail::SetInteractionRegionsScope(epoch, epoch ? save : 0);
     if (!epoch || !reader_) {
 #if defined(BODY_SLOTS_STOCK_HIGGS)
@@ -1001,6 +1040,9 @@ Status BS_CALL CopyInputServices(std::uint64_t* output) noexcept {
 }
 void Initialize(const void* skse) noexcept { try { State().Initialize(skse); } catch (...) {} }
 void Connect() noexcept { try { State().Connect(); } catch (...) {} }
+#if defined(BODY_SLOTS_STOCK_HIGGS)
+void OnStockDataLoaded() noexcept { try { State().OnStockDataLoaded(); } catch (...) {} }
+#endif
 void SetWorldPlayable(bool playable) noexcept { State().SetWorldPlayable(playable); }
 void Reset() noexcept {
     State().Reset();

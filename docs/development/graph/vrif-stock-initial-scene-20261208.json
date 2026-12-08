@@ -1,0 +1,39 @@
+{
+  "base": "d8a57258f7f20017284ae49efffe503650a754a5",
+  "features": [
+    "vrif-wearable-inventory-slot"
+  ],
+  "graph": {
+    "edges": [],
+    "nodes": [
+      {
+        "id": "body-slots",
+        "kind": "product"
+      },
+      {
+        "id": "vrif-wearable-inventory-slot",
+        "kind": "feature"
+      }
+    ],
+    "removeEdges": []
+  },
+  "id": "vrif-stock-initial-scene-20261208",
+  "implementationPaths": [
+    "docs/game-adapter.md",
+    "src/game_adapter.cpp",
+    "src/game_adapter.h",
+    "src/main/standalone_region_scope.h",
+    "src/plugin.cpp",
+    "src/test/interaction_regions_tests.cpp"
+  ],
+  "obligations": [
+    "trinity-released-provider-adapter-check"
+  ],
+  "planSha256": "b7b5be75a532eb3e4071b88d710c31eaac75351ce93c4dba9dff8c27ebef873e",
+  "product": "body-slots",
+  "proofSha256": "bfb6fb37dfcb6a8e0ee21c003e33b5c8af8f644b7b0664c517d75a3dd6a887e8",
+  "requirements": [
+    "trinity-released-provider-adapter"
+  ],
+  "version": 1
+}
