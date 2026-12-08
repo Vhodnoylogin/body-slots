@@ -1,0 +1,40 @@
+{
+  "base": "0db2d62540b8bf3a590dd4dbecb61f8cab4ad405",
+  "features": [
+    "vrif-model-zone-authoring-preview"
+  ],
+  "graph": {
+    "edges": [],
+    "nodes": [
+      {
+        "id": "body-slots",
+        "kind": "product"
+      },
+      {
+        "id": "vrif-model-zone-authoring-preview",
+        "kind": "feature"
+      }
+    ],
+    "removeEdges": []
+  },
+  "id": "vrif-pouch-model-binding-20261208",
+  "implementationPaths": [
+    "src/main/morphbench-plugin/README.md",
+    "src/main/morphbench-plugin/web/addon.json",
+    "src/main/morphbench-plugin/web/index.html",
+    "src/main/morphbench-plugin/web/main.js",
+    "src/main/morphbench-plugin/web/model-zones.js",
+    "src/main/morphbench-plugin/web/style.css",
+    "src/test/morphbench-plugin/pouch_browser_smoke.py"
+  ],
+  "obligations": [
+    "trinity-model-zone-authoring-check"
+  ],
+  "planSha256": "48c6d29cc0ddccd682a23c90570ce8880da7d074fb6fcf79bcab7456c1f2ace0",
+  "product": "body-slots",
+  "proofSha256": "c4f70d55b2392355b1faff7f2afa1205840edbf8ff56c14508a7bf9eab768ae7",
+  "requirements": [
+    "trinity-model-zone-authoring"
+  ],
+  "version": 1
+}

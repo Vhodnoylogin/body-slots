@@ -23,6 +23,8 @@ const labels = {
     prepared: "Use Morphbench’s Download button to save the file.",
     pouchTitle: "Wearable potion pouch", itemName: "Inventory name", bipedSlot: "Biped slot",
     mesh: "Mesh path relative to Data/Meshes", anchor: "Body anchor node",
+    meshMapping: "I checked that the game path uses this model and origin.",
+    confirmMesh: "Confirm the mesh mapping before exporting the installable ZIP. A pending download still contains the previously prepared file.",
     position: "Bag position relative to the body anchor", rotation: "Bag rotation (degrees)",
     pouchHint: "Save and select the sphere for the potion opening. The installable ZIP supplies a pouch for Body Pouches 2.",
     exportPouch: "Save editable pouch project", exportPouchZip: "Export installable pouch ZIP",
@@ -47,6 +49,8 @@ const labels = {
     prepared: "Скачайте файл кнопкой Morphbench.",
     pouchTitle: "Надеваемая сумка для зелий", itemName: "Название в инвентаре", bipedSlot: "Слот экипировки",
     mesh: "Путь к модели относительно Data/Meshes", anchor: "Кость привязки",
+    meshMapping: "Я проверил, что по этому пути игра загрузит ту же модель с тем же началом координат.",
+    confirmMesh: "Подтвердите путь к модели перед экспортом установочного ZIP. Если файл уже подготовлен к скачиванию, это предыдущая версия.",
     position: "Положение сумки относительно кости", rotation: "Поворот сумки (градусы)",
     pouchHint: "Сохраните и выберите сферу у отверстия сумки. Установочный ZIP добавляет сумку для Body Pouches 2.",
     exportPouch: "Сохранить редактируемый проект сумки", exportPouchZip: "Экспортировать установочный ZIP сумки",
@@ -229,6 +233,20 @@ function draftZone() {
   return ModelZones.zone({ key: byId("key").value.trim(), center: values.slice(0, 3), radius: values[3] });
 }
 
+function pouchMesh() {
+  return byId("mesh").value.trim().replace(/\\/g, "/");
+}
+
+function usesManualMesh(mesh) {
+  const suggested = ModelZones.meshFromCatalog(source.catalogPath);
+  return !suggested || ModelZones.normalizedPath(mesh) !== ModelZones.normalizedPath(suggested);
+}
+
+function resetMeshConfirmation() {
+  byId("confirm-mesh").checked = false;
+  byId("mesh-mapping").hidden = !usesManualMesh(pouchMesh());
+}
+
 function exportPouch(installZip) {
   if (busy || (installZip && !zipSupported)) return;
   if (active < 0) { say("selectPouchZone", true); return; }
@@ -237,10 +255,11 @@ function exportPouch(installZip) {
   const placement = { anchor: byId("anchor").value.trim(),
     position: positionFields.map((field) => field.valueAsNumber),
     rotationDegrees: rotationFields.map((field) => field.valueAsNumber) };
-  const mesh = byId("mesh").value.trim().replace(/\\/g, "/");
+  const mesh = pouchMesh();
   const pouch = ModelZones.pouchProject(source.catalogPath, mesh, equipment, placement, zones[active]);
   if (!pouch) { say("invalidPouch", true); return; }
   if (installZip) {
+    if (usesManualMesh(mesh) && !byId("confirm-mesh").checked) { say("confirmMesh", true); return; }
     return prepareExport("exports.prepareZip", {
       filename: "Body-Pouches-2-Potion-Pouch.zip", entries: PotionPouchFiles.entries(pouch),
     });
@@ -252,6 +271,7 @@ function loadPouch(pouch) {
   byId("item-name").value = pouch.equipment.name;
   byId("biped-slot").value = pouch.equipment.bipedSlot;
   byId("mesh").value = pouch.mesh;
+  resetMeshConfirmation();
   byId("anchor").value = pouch.placement.anchor;
   positionFields.forEach((field, axis) => { field.value = pouch.placement.position[axis]; });
   rotationFields.forEach((field, axis) => { field.value = pouch.placement.rotationDegrees[axis]; });
@@ -264,8 +284,8 @@ async function importProject(file) {
   busy = true;
   updateExportButtons();
   try {
-    if (file.size > 128 * 1024) throw new Error();
-    const payload = JSON.parse(await file.text());
+    if (file.size > ModelZones.maxProjectBytes) throw new Error();
+    const payload = ModelZones.parseProject(await file.arrayBuffer());
     const result = payload?.format === ModelZones.pouchFormat ? ModelZones.readPouch(payload, source.catalogPath) :
       ModelZones.read(payload, source.catalogPath);
     if (result.error) { say(result.error, true); return; }
@@ -303,8 +323,9 @@ async function start() {
 
   bounds = scene.summary.bounds;
   byId("model").textContent = source.catalogPath;
-  const suggestedMesh = source.catalogPath.replace(/^(?:Data\/)?Meshes\//i, "");
-  if (ModelZones.meshPath(suggestedMesh)) byId("mesh").value = suggestedMesh;
+  byId("mesh").value = ModelZones.meshFromCatalog(source.catalogPath);
+  resetMeshConfirmation();
+  byId("mesh").addEventListener("input", resetMeshConfirmation);
   const names = info.capabilities.includes("scene.geometry") ? scene.shapes.map(({ name }) => name) : [];
   byId("shape").replaceChildren(option(labels[lang].bounds, ""), ...names.map((name) => option(name, name)));
   byId("shape").addEventListener("change", (event) => { say(""); preview(event.target.value); });

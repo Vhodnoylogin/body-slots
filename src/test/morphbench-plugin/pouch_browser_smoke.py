@@ -95,7 +95,7 @@ async function run() {
   verify(zip.hidden !== __ZIP__ && value('zip-unavailable').hidden === __ZIP__, 'ZIP capability visibility');
   value('item-name').value = 'Authoring Smoke Potion Bag';
   value('biped-slot').value = 55;
-  value('rx').value = 5;
+  value('rx').value = 5.137;
   value('z').value = 7;
   (__ZIP__ ? zip : value('export-pouch')).click();
   verify(status.textContent.includes('Save changes'), 'export accepted an unsaved opening');
@@ -110,6 +110,14 @@ async function run() {
   const project = await downloaded;
   if (__ZIP__) {
     verify(!zip.disabled, 'ZIP still disabled after editable project export');
+    const mesh = value('mesh');
+    mesh.value = 'Alternate/Bag.nif';
+    mesh.dispatchEvent(new Event('input'));
+    zip.click();
+    verify(status.hasAttribute('data-error') && status.textContent.includes('Confirm the mesh'),
+      'unconfirmed mesh mapping was allowed');
+    const confirm = value('confirm-mesh');
+    confirm.checked = true;
     value('item-name').value = 'Installable Browser Potion Bag';
     value('biped-slot').value = 61;
     zip.click();
@@ -125,6 +133,14 @@ async function run() {
   await until(status, () => !status.textContent || status.hasAttribute('data-error'));
   verify(!status.hasAttribute('data-error') && value('item-name').value === project.equipment.name &&
     value('radius').valueAsNumber === project.zone.radius, 'downloaded project did not restore controls');
+  verify(!value('confirm-mesh').checked, 'import carried over a previous mesh confirmation');
+  const duplicate = new DataTransfer();
+  duplicate.items.add(new File([JSON.stringify(project).slice(0, -1) + ',"m\\\\u0065sh":"Other/Bag.nif"}'],
+    'duplicate.json', {type:'application/json'}));
+  input.files = duplicate.files;
+  input.dispatchEvent(new Event('change'));
+  await until(status, () => status.hasAttribute('data-error'));
+  verify(value('mesh').value === project.mesh, 'duplicate project field replaced the current model');
   tell('passed');
 }
 run().catch(error => tell(error.message));
@@ -232,7 +248,7 @@ def run(morphbench, chromium, *, zip_capability=False):
                     "space": "nif-model-local", "model": MODEL, "mesh": MODEL,
                     "equipment": {"name": "Authoring Smoke Potion Bag", "bipedSlot": 55},
                     "placement": {"anchor": "NPC Pelvis [Pelv]", "position": [18, 0, -4],
-                                  "rotationDegrees": [5, 0, 0]},
+                                  "rotationDegrees": [5.13700008392334, 0, 0]},
                     "zone": {"key": "potion-opening", "center": [2.5, 4, 6], "radius": 9}}
         if project != expected:
             raise RuntimeError(f"unexpected browser export: {project}")
@@ -248,7 +264,9 @@ def verify_bundle(result, body_pouches):
     if bundle["filename"] != ZIP_NAME or tuple(row["path"] for row in bundle["entries"]) != INSTALL_PATHS:
         raise RuntimeError(f"wrong install paths or filename: {bundle}")
     data = {row["path"]: bytes(row["bytes"]) for row in bundle["entries"]}
-    expected = {**result["exported"], "equipment": {"name": "Installable Browser Potion Bag", "bipedSlot": 61}}
+    expected = {**result["exported"], "mesh": "Alternate/Bag.nif",
+                "equipment": {"name": "Installable Browser Potion Bag", "bipedSlot": 61}}
+    expected["placement"] = {**expected["placement"], "rotationDegrees": [5.137, 0, 0]}
     with TemporaryDirectory(prefix="vrif-pouch-parity-") as temporary:
         root = Path(temporary)
         project = root / "reference.json"

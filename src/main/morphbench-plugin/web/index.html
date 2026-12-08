@@ -57,6 +57,10 @@
       <label><span data-label="mesh">Mesh path relative to Data/Meshes</span>
         <input id="mesh" maxlength="191" placeholder="Plants/CoinBagLarge.nif" autocomplete="off" required>
       </label>
+      <label id="mesh-mapping" hidden>
+        <input id="confirm-mesh" type="checkbox">
+        <span data-label="meshMapping">I checked that the game path uses this model and origin.</span>
+      </label>
       <label><span data-label="bipedSlot">Biped slot</span>
         <input id="biped-slot" type="number" value="60" min="30" max="61" step="1" required>
       </label>

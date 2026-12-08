@@ -6,6 +6,7 @@ const ModelZones = (() => {
   const units = "skyrim-engine-unit";
   const space = "nif-model-local";
   const maxZones = 32;
+  const maxProjectBytes = 64 * 1024;
   const keyPattern = /^[A-Za-z0-9][A-Za-z0-9_.\/-]{0,62}$/;
 
   function normalizedPath(value) {
@@ -13,9 +14,29 @@ const ModelZones = (() => {
   }
 
   function portablePath(value) {
-    return typeof value === "string" && value.length <= 240 && /\.nif$/i.test(value) &&
+    return typeof value === "string" && [...value].length <= 240 && /\.nif$/i.test(value) &&
       !/[\\:\u0000-\u001f\u007f]/.test(value) &&
       value.split("/").every((part) => part && part !== "." && part !== "..");
+  }
+
+  function parseProject(bytes) {
+    if (bytes.byteLength > maxProjectBytes) throw new Error("Project exceeds 64 KiB");
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    const project = JSON.parse(text);
+    const objectKeys = [];
+    // JSON.parse above establishes syntax. Scan complete string tokens and
+    // braces so an escaped property name cannot conceal a duplicate.
+    for (const [token, name, colon] of text.matchAll(/("(?:[^"\\]|\\.)*")(\s*:)?|[{}]/gs)) {
+      if (token === "{") objectKeys.push(new Set());
+      else if (token === "}") objectKeys.pop();
+      else if (colon) {
+        const key = JSON.parse(name);
+        const keys = objectKeys.at(-1);
+        if (keys.has(key)) throw new Error("Duplicate project field");
+        keys.add(key);
+      }
+    }
+    return project;
   }
 
   function modelFrom(scene, catalog) {
@@ -41,7 +62,7 @@ const ModelZones = (() => {
 
   function zone(value) {
     if (!exact(value, ["key", "center", "radius"]) || typeof value.key !== "string" ||
-        !keyPattern.test(value.key) || !Array.isArray(value.center) || value.center.length !== 3 ||
+        value.key !== value.key.trim() || !keyPattern.test(value.key) || !Array.isArray(value.center) || value.center.length !== 3 ||
         !value.center.every(coordinate) || !coordinate(value.radius) || Math.fround(value.radius) <= 0) {
       return null;
     }
@@ -73,6 +94,11 @@ const ModelZones = (() => {
   function meshPath(value) {
     return printable(value, 191) && portablePath(value) && !value.includes("..") && !/[<>"|?*]/.test(value) &&
       !/^(?:data\/)?meshes\//i.test(value) && value.split("/").every((part) => !/[. ]$/.test(part));
+  }
+
+  function meshFromCatalog(catalogPath) {
+    const candidate = catalogPath.replace(/^(?:Data\/)?Meshes\//i, "");
+    return meshPath(candidate) ? candidate : "";
   }
 
   function vector(value, limit) {
@@ -110,5 +136,6 @@ const ModelZones = (() => {
     return { pouch };
   }
 
-  return { modelFrom, normalizedPath, zone, project, read, maxZones, meshPath, pouchFormat, pouchProject, readPouch };
+  return { modelFrom, normalizedPath, zone, project, read, parseProject, maxZones, maxProjectBytes,
+    meshFromCatalog, pouchFormat, pouchProject, readPouch };
 })();
