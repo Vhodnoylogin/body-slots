@@ -36,7 +36,18 @@ struct GameApi3 {
 static_assert(sizeof(GameFrameObservation)==40,"GameFrameObservation ABI changed (x64)");
 static_assert(sizeof(GameApi3)==32,"GameApi3 ABI changed (x64)");
 static_assert(offsetof(GameApi3,CopyFrameObservation)==sizeof(GameApi2),"GameApi3 v2 prefix changed (x64)");
+using GameFrameListener = void (BS_CALL *)(void*) noexcept;
+struct GameApi4 {
+    GameApi base;
+    Status (BS_CALL *CopyInputServices)(std::uint64_t* capabilities);
+    Status (BS_CALL *CopyFrameObservation)(GameFrameObservation*);
+    // Called on the native frame owner after publication or invalidation.
+    // A frame notification grants no authority over input or inventory.
+    Status (BS_CALL *RegisterFrameListener)(std::uint64_t client, GameFrameListener, void*, std::uint64_t*);
+    Status (BS_CALL *UnregisterFrameListener)(std::uint64_t client, std::uint64_t subscription);
+};
+static_assert(sizeof(GameApi4)==48,"GameApi4 ABI changed (x64)");
+static_assert(offsetof(GameApi4,RegisterFrameListener)==sizeof(GameApi3),"GameApi4 v3 prefix changed (x64)");
 using QueryGameInterface = const GameApi* (BS_CALL *)(std::uint32_t, std::uint32_t);
 }
-// Export: BodySlots_QueryGameInterface(version, exact table size), versions1/2/3.
-// Copied observations only; no mutation or input fallback.
+// Export: BodySlots_QueryGameInterface(version, exact table size), versions 1–4.

@@ -1,0 +1,21 @@
+:root { color-scheme: light dark; font: 14px system-ui, sans-serif; }
+body { margin: 0; padding: 12px; }
+h1 { font-size: 1.125rem; margin: 0 0 8px; }
+p { margin: 6px 0 12px; }
+label, canvas { display: block; }
+label, fieldset, .actions { margin: 8px 0; }
+label > span { display: block; margin-bottom: 4px; }
+input, select, button { font: inherit; }
+input:not([type="file"]), select { box-sizing: border-box; width: 100%; }
+fieldset { padding: 4px 8px; }
+.coordinates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 8px; }
+.coordinates.triple { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+canvas { max-width: 100%; height: auto; margin-top: 5px; background: #171b20; cursor: crosshair; }
+details { margin-top: 16px; }
+summary { cursor: pointer; font-weight: 600; }
+#model { overflow-wrap: anywhere; }
+#status:empty { display: none; }
+#status[data-error] { color: #ad3900; }
+@media (prefers-color-scheme: dark) { #status[data-error] { color: #ffab83; } }
+.note { font-size: .9rem; }

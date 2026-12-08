@@ -37,6 +37,7 @@ def main():
     p.add_argument('--output', type=Path, required=True)
     p.add_argument('--sdk-root', type=Path, required=True)
     p.add_argument('--higgs-root', type=Path, required=True)
+    p.add_argument('--stock-higgs', action='store_true', help='Use only the released HIGGS 001 SDK for spatial observation')
     p.add_argument('--dependency-sources', type=Path, help='Optional existing directory with commonlibsse-src, fmt-src, spdlog-src, rapidcsv-src')
     p.add_argument('--cmake', type=Path)
     p.add_argument('--build-dir', type=Path, help='Reuse an external CMake build directory')
@@ -45,6 +46,8 @@ def main():
     p.add_argument('--ppb-root', type=Path, help='Enable the optional PPB revision 2 digest')
     p.add_argument('--build-only', action='store_true', help='Build BodySlots only; no test binaries, CTest or DLL loading')
     args = p.parse_args()
+    if args.stock_higgs and (args.higgs_test_manifest or args.planck_root or args.ppb_root):
+        p.error('--stock-higgs uses only HIGGS 001; omit cooperation provider arguments')
     output = args.output.resolve()
     if output == ROOT or ROOT in output.parents:
         p.error('build output must be outside the Git source checkout')
@@ -70,9 +73,13 @@ def main():
     if args.build_only and any((parent / '.git').exists() for parent in (native, *native.parents)):
         p.error('build-only native output must be outside Git')
     closure = (args.higgs_test_manifest or (ROOT / 'cmake/HiggsServices.cmake')).resolve()
-    dependencies = [closure, *(higgs / 'include' / name for name in (
-        'higgsinterface001.h', 'higgsabitypes.h', 'higgshandapi.h', 'higgsinput.h', 'higgstransactions.h',
-        'higgsphysics.h', 'higgsobservations.h', 'higgsnativeinterop.h'))]
+    dependencies = [higgs / 'include/higgsinterface001.h']
+    if not args.stock_higgs:
+        dependencies += [closure, *(higgs / 'include' / name for name in (
+            'higgsabitypes.h', 'higgshandapi.h', 'higgsinput.h', 'higgstransactions.h',
+            'higgsphysics.h', 'higgsobservations.h', 'higgsnativeinterop.h'))]
+        dependencies += [higgs / name for name in re.findall(r'\$\{HIGGS_SERVICE_ROOT\}/([^"\n]+)', closure.read_text(encoding='utf-8'))
+                         if Path(name).suffix in ('.h', '.hpp', '.inl', '.c', '.cc', '.cpp', '.cxx')]
     roots = {'bodySlots': ROOT, 'higgs': higgs}
     if args.planck_root:
         roots['planck'] = args.planck_root.resolve()
@@ -80,8 +87,6 @@ def main():
     if args.ppb_root:
         roots['ppb'] = args.ppb_root.resolve()
         dependencies.append(roots['ppb'] / 'src/PpbTouchAPI.h')
-    dependencies += [higgs / name for name in re.findall(r'\$\{HIGGS_SERVICE_ROOT\}/([^"\n]+)',closure.read_text(encoding='utf-8'))
-                     if Path(name).suffix in ('.h','.hpp','.inl','.c','.cc','.cpp','.cxx')]
     if args.build_only:
         sdk = args.sdk_root.resolve()
         dependencies += [f for directory in ('common', 'sksevr') for f in (sdk / directory).rglob('*')
@@ -103,8 +108,11 @@ def main():
         print(f'{name}: passed', flush=True)
 
     configure = [cmake, '-S', ROOT, '-B', native, '-G', 'Visual Studio 18 2026', '-A', 'x64',
-                 f'-DBODY_SLOTS_SKSE_SDK={args.sdk_root.resolve()}', f'-DBODY_SLOTS_HIGGS_SDK={higgs}']
-    configure += [f'-DBODY_SLOTS_HIGGS_TEST_MANIFEST={closure}', '-DBODY_SLOTS_PLANCK_POSE_SDK=', '-DBODY_SLOTS_HIGGS_GRIP_SDK=',
+                 f'-DBODY_SLOTS_SKSE_SDK={args.sdk_root.resolve()}', f'-DBODY_SLOTS_HIGGS_SDK={higgs}',
+                 f"-DBODY_SLOTS_STOCK_HIGGS={'ON' if args.stock_higgs else 'OFF'}"]
+    if not args.stock_higgs:
+        configure.append(f'-DBODY_SLOTS_HIGGS_TEST_MANIFEST={closure}')
+    configure += ['-DBODY_SLOTS_PLANCK_POSE_SDK=', '-DBODY_SLOTS_HIGGS_GRIP_SDK=',
                   f"-DBODY_SLOTS_PLANCK_SDK={roots.get('planck', '')}", f"-DBODY_SLOTS_PPB_SDK={roots.get('ppb', '')}"]
     if args.dependency_sources:
         for name in DEPENDENCIES:
@@ -122,7 +130,10 @@ def main():
     run('build', build + ['-j', '6'])
     if not args.build_only:
         run('tests', [ctest, '--test-dir', native, '-C', 'Release', '--no-tests=error', '--output-on-failure'])
-        run('dll-probe', [sys.executable, '-B', ROOT / 'tools/probe_game_dll.py', native / 'Release/BodySlots.dll'])
+        probe = [sys.executable, '-B', ROOT / 'tools/probe_game_dll.py', native / 'Release/BodySlots.dll']
+        if args.stock_higgs:
+            probe.append('--stock-higgs')
+        run('dll-probe', probe)
     for path, digest in pins.items():
         if sha(Path(path)) != digest:
             raise RuntimeError(f'input changed during build; rerun against stable inputs: {path}')
@@ -136,9 +147,10 @@ def main():
                   for name, root in roots.items()})
     qualification = ('Build only: native DLL linked; no tests, DLL loading, installation or gameplay qualification.'
                      if args.build_only else
-                     'Native DLL linked. Offline provider, geometry and authority checks passed. Skyrim VR gameplay is unqualified.')
+                     'Native DLL linked. Selected offline tests passed. Skyrim VR gameplay is unqualified.')
     manifest = {'sourceRevisions': revisions, 'sourceSha256': pins, 'commands': commands,
                 'buildDirectory': str(native), 'buildOnly': args.build_only,
+                'providerMode': 'higgs001-spatial' if args.stock_higgs else 'cooperation',
                 'testsRun': not args.build_only, 'dllLoaded': not args.build_only,
                 'dll': {'path': str(dll), 'bytes': dll.stat().st_size, 'sha256': sha(dll)},
                 'gameStarts': 0, 'qualification': qualification}

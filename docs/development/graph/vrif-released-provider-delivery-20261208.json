@@ -1,0 +1,96 @@
+{
+  "base": "8618ccee8d3f327062164ca7045221805ebe3cad",
+  "features": [
+    "vrif-model-zone-authoring-preview",
+    "vrif-npc-region-anchor",
+    "vrif-optional-anatomy-observation",
+    "vrif-shared-action-routing",
+    "vrif-wearable-inventory-slot"
+  ],
+  "graph": {
+    "edges": [],
+    "nodes": [
+      {
+        "id": "body-slots",
+        "kind": "product"
+      },
+      {
+        "id": "vrif-model-zone-authoring-preview",
+        "kind": "feature"
+      },
+      {
+        "id": "vrif-npc-region-anchor",
+        "kind": "feature"
+      },
+      {
+        "id": "vrif-optional-anatomy-observation",
+        "kind": "feature"
+      },
+      {
+        "id": "vrif-shared-action-routing",
+        "kind": "feature"
+      },
+      {
+        "id": "vrif-wearable-inventory-slot",
+        "kind": "feature"
+      }
+    ],
+    "removeEdges": []
+  },
+  "id": "vrif-released-provider-delivery-20261208",
+  "implementationPaths": [
+    "CMakeLists.txt",
+    "README.md",
+    "docs/game-adapter.md",
+    "docs/release-candidate.md",
+    "include/body_slots_game_api.h",
+    "include/body_slots_higgs_adapter_api.h",
+    "include/body_slots_stock_grab_api.h",
+    "src/game_adapter.cpp",
+    "src/interaction_validation.h",
+    "src/main/higgs_cooperation_adapter.cpp",
+    "src/main/higgs_cooperation_adapter.h",
+    "src/main/higgs_native_regions.h",
+    "src/main/higgs_provider.cpp",
+    "src/main/higgs_provider.h",
+    "src/main/higgs_region_actions_connection.cpp",
+    "src/main/higgs_regions_connection.cpp",
+    "src/main/higgs_stock_grab.cpp",
+    "src/main/higgs_stock_grab.h",
+    "src/main/morphbench-plugin/README.md",
+    "src/main/morphbench-plugin/web/addon.json",
+    "src/main/morphbench-plugin/web/index.html",
+    "src/main/morphbench-plugin/web/main.js",
+    "src/main/morphbench-plugin/web/model-zones.js",
+    "src/main/morphbench-plugin/web/potion-pouch-files.js",
+    "src/main/morphbench-plugin/web/style.css",
+    "src/main/planck_provider.cpp",
+    "src/main/provider_region_connections.cpp",
+    "src/main/vrik_player_source.cpp",
+    "src/main/vrik_player_source.h",
+    "src/manipulation.cpp",
+    "src/plugin.cpp",
+    "src/runtime.cpp",
+    "src/runtime.h",
+    "src/test/game_fixture/observation-contract.md",
+    "src/test/morphbench-plugin/pouch_browser_smoke.py",
+    "tests/runtime_tests.cpp",
+    "tools/build_game.py",
+    "tools/package_candidate.py",
+    "tools/probe_game_dll.py"
+  ],
+  "obligations": [
+    "trinity-model-zone-authoring-check",
+    "trinity-released-provider-adapter-check",
+    "trinity-stock-package-provenance-check"
+  ],
+  "planSha256": "f11ab2acfea1f62fda6d60e11d4730a674a61855be803c8955f8ca7339a13e34",
+  "product": "body-slots",
+  "proofSha256": "34a44de5ba9664a0cf317dbcf77becf594af67dd81ca97b9699d57906cc0d6c1",
+  "requirements": [
+    "trinity-model-zone-authoring",
+    "trinity-released-provider-adapter",
+    "trinity-stock-package-provenance"
+  ],
+  "version": 1
+}

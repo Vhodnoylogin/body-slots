@@ -41,6 +41,7 @@ struct Callback {
     bool active=true; std::uint32_t inFlight=0;
     std::uint64_t id=0, owner=0;
     BehaviorSpec behavior{}; RuntimeEventCallback event=nullptr; void* context=nullptr;
+    GameFrameListener frameListener=nullptr;
     SourceOfferCallback offers2=nullptr;SourceExecuteCallback execute2=nullptr;
     std::uint32_t grantDurationMs=2000;
     std::uint32_t inputFlags=0;
@@ -209,7 +210,7 @@ void Events(const std::vector<RuntimeEvent>& events) {
     std::vector<std::shared_ptr<Callback>> observers;
     { auto& s=Runtime();std::lock_guard<std::mutex> lock(s.mutex);observers=s.observers; }
     for(const auto& event:events) for(const auto& c:observers) {
-        if(RuntimeClientIdentity(c->owner,false,nullptr)!=Status::Ok) continue;
+        if(!c->event || RuntimeClientIdentity(c->owner,false,nullptr)!=Status::Ok) continue;
         CallLease lease(c); if(!lease) continue;
         try { c->event(c->context,&event); } catch (...) { /* isolate observer failure */ }
     }
@@ -249,7 +250,11 @@ Status RegisterBehaviorRecord(std::uint64_t writer,const BehaviorSpec* spec,std:
         s.behaviors.push_back(callback);InvalidateOffers(s);*registration=callback->id;return Status::Ok;
     });
 }
+#if defined(BODY_SLOTS_STOCK_HIGGS)
+Status BS_CALL RegisterBehavior(std::uint64_t, const BehaviorSpec*, std::uint64_t*) noexcept { return Status::Unavailable; }
+#else
 Status BS_CALL RegisterBehavior(std::uint64_t writer,const BehaviorSpec* spec,std::uint64_t* registration) noexcept {return RegisterBehaviorRecord(writer,spec,registration);}
+#endif
 Status BS_CALL RegisterSourceBehavior(std::uint64_t writer,const SourceBehaviorSpec* source,std::uint64_t* registration) noexcept {
     if(!source||source->structSize!=sizeof(*source)||source->reserved||!source->offers||!source->execute)return Status::InvalidArgument;
     BehaviorSpec base{sizeof(BehaviorSpec),0,source->instanceHandle,source->context,nullptr,nullptr,source->higgsClient,source->higgsExecutor};return RegisterBehaviorRecord(writer,&base,registration,source->offers,source->execute);
@@ -270,30 +275,56 @@ Status BS_CALL RegisterSourceBehaviorWithOptions(std::uint64_t writer,const Sour
     BehaviorSpec base{sizeof(BehaviorSpec),0,source->instanceHandle,source->context,nullptr,nullptr,source->higgsClient,source->higgsExecutor};
     return RegisterBehaviorRecord(writer,&base,registration,source->offers,source->execute,options->grantDurationMs,options->inputFlags,inventoryOnly,semanticIdentity);
 }
-Status RemoveCallback(std::uint64_t owner,std::uint64_t id,bool behavior) {
-    if(!callbackStack.empty())return Status::Conflict;
+Status RemoveCallback(std::uint64_t owner,std::uint64_t id,bool behavior,bool frameListener=false) {
+    const bool calledFromCallback = !callbackStack.empty();
+    if (calledFromCallback && (!behavior || callbackStack.size() != 1 || !callbackStack.back()->frameListener))
+        return Status::Conflict;
     auto status=RuntimeClientIdentity(owner,behavior,nullptr);if(status!=Status::Ok)return status;
     std::shared_ptr<Callback> callback;
-    { auto& s=Runtime();std::lock_guard<std::mutex> lock(s.mutex);auto& pool=behavior?s.behaviors:s.observers;
-        auto it=std::find_if(pool.begin(),pool.end(),[&](const std::shared_ptr<Callback>& c){return c->id==id;});
-        if(it==pool.end()&&behavior){auto retired=std::find_if(s.retired.begin(),s.retired.end(),[&](const std::shared_ptr<Callback>& c){return c->id==id;});if(retired!=s.retired.end()){if((*retired)->owner!=owner)return Status::Unauthorized;callback=*retired;s.retired.erase(retired);}}
-        if(it==pool.end()&&!callback)return Status::NotFound;if(it!=pool.end()&&(*it)->owner!=owner)return Status::Unauthorized;
-        if(it!=pool.end())callback=*it;
-        {std::lock_guard<std::mutex> callbackLock(callback->mutex);callback->active=false;}
-        if(it!=pool.end())pool.erase(it);if(behavior){InvalidateOffers(s);for(auto& p:s.pending)if(p.request.offer.behavior==id&&!Terminal(p.stage))p.stage=CommitStage::Cancelled;}
+    {
+        auto& s = Runtime();
+        std::lock_guard lock(s.mutex);
+        auto* pool = behavior ? &s.behaviors : &s.observers;
+        const auto matches = [&](const std::shared_ptr<Callback>& c) { return c->id == id; };
+        auto it = std::find_if(pool->begin(), pool->end(), matches);
+        if (it == pool->end() && behavior) {
+            pool = &s.retired;
+            it = std::find_if(pool->begin(), pool->end(), matches);
+        }
+        if (it == pool->end() || bool((*it)->frameListener) != frameListener) return Status::NotFound;
+        if ((*it)->owner != owner) return Status::Unauthorized;
+        callback = *it;
+        {
+            std::lock_guard callbackLock(callback->mutex);
+            // Main-frame cleanup can retire a dormant behavior. It must never
+            // wait for a recognizer which may itself be waiting on this frame.
+            if (calledFromCallback && callback->inFlight) return Status::Conflict;
+            callback->active = false;
+        }
+        pool->erase(it);
+        if (behavior) {
+            InvalidateOffers(s);
+            for (auto& pending : s.pending)
+                if (pending.request.offer.behavior == id && !Terminal(pending.stage))
+                    pending.stage = CommitStage::Cancelled;
+        }
     }
+    if (calledFromCallback) return Status::Ok;
     std::unique_lock<std::mutex> lock(callback->mutex);callback->drained.wait(lock,[&]{return !callback->inFlight;});return Status::Ok;
 }
 Status BS_CALL RemoveBehavior(std::uint64_t owner,std::uint64_t id) noexcept {return GuardRuntime([&]{return RemoveCallback(owner,id,true);});}
-Status BS_CALL Subscribe(std::uint64_t reader,RuntimeEventCallback event,void* context,std::uint64_t* subscription) noexcept {
+Status SubscribeObserver(std::uint64_t reader,RuntimeEventCallback event,GameFrameListener frameListener,void* context,std::uint64_t* subscription) noexcept {
     return GuardRuntime([&] {
         SetRuntimeReleaseHook(DrainRuntimeClient);
-        if(!event||!subscription)return Status::InvalidArgument;
+        if((!event&&!frameListener)||!subscription)return Status::InvalidArgument;
         auto status=RuntimeClientIdentity(reader,false,nullptr);if(status!=Status::Ok)return status;
-        auto c=std::make_shared<Callback>();c->owner=reader;c->event=event;c->context=context;
+        auto c=std::make_shared<Callback>();c->owner=reader;c->event=event;c->frameListener=frameListener;c->context=context;
         auto& s=Runtime();std::lock_guard<std::mutex> lock(s.mutex);if(RuntimeClientIdentity(reader,false,nullptr)!=Status::Ok)return Status::Unauthorized;if(s.observers.size()>=kMaxRuntimeObservers)return Status::LimitExceeded;
         c->id=Allocate(s);if(!c->id)return Status::LimitExceeded;s.observers.push_back(c);*subscription=c->id;return Status::Ok;
     });
+}
+Status BS_CALL Subscribe(std::uint64_t reader,RuntimeEventCallback event,void* context,std::uint64_t* subscription) noexcept {
+    return SubscribeObserver(reader,event,nullptr,context,subscription);
 }
 Status BS_CALL Unsubscribe(std::uint64_t reader,std::uint64_t id) noexcept {return GuardRuntime([&]{return RemoveCallback(reader,id,false);});}
 Status BS_CALL ReportContentCommit(std::uint64_t writer,const ContentCommit* commit) noexcept {
@@ -414,7 +445,13 @@ ActionProgress Progress(const Pending& pending) {
 Status BS_CALL CopyActionStatus(std::uint64_t writer,std::uint64_t id,ActionProgress* progress) noexcept {
     return GuardRuntime([&]{if(!progress)return Status::InvalidArgument;auto status=RuntimeClientIdentity(writer,true,nullptr);if(status!=Status::Ok)return status;status=SyncConfiguration();if(status!=Status::Ok)return status;auto& s=Runtime();std::lock_guard<std::mutex> lock(s.mutex);for(const auto& p:s.pending)if(p.request.requestId==id){if(p.owner!=writer)return Status::Unauthorized;*progress=Progress(p);return Status::Ok;}return Status::NotFound;});
 }
-const RuntimeApi api{sizeof(RuntimeApi),kRuntimeApiVersion,7,CopyRuntime,SetBinding,RegisterBehavior,RemoveBehavior,Subscribe,Unsubscribe,ReportContentCommit,SetVisual,CopyActionStatus,CopySavedRuntimeCustomizations,ClearSavedRuntimeCustomization};
+constexpr std::uint64_t kRuntimeCapabilities =
+#if defined(BODY_SLOTS_STOCK_HIGGS)
+    5; // geometry and presentation
+#else
+    7; // geometry, authorized behavior and presentation
+#endif
+const RuntimeApi api{sizeof(RuntimeApi),kRuntimeApiVersion,kRuntimeCapabilities,CopyRuntime,SetBinding,RegisterBehavior,RemoveBehavior,Subscribe,Unsubscribe,ReportContentCommit,SetVisual,CopyActionStatus,CopySavedRuntimeCustomizations,ClearSavedRuntimeCustomization};
 Status BS_CALL SetZoneShape(std::uint64_t editor,std::uint64_t handle,const ZoneShape* shape,std::uint64_t save,std::uint64_t view) noexcept {
     return GuardRuntime([&]{const auto status=SetSavedZoneShape(editor,handle,shape,save,view);return status==Status::Ok?SyncConfiguration():status;});
 }
@@ -496,6 +533,36 @@ Status BS_CALL CopyDeferredSource(std::uint64_t writer,std::uint64_t requestId,R
 }
 const BehaviorApi2 behaviorApi2{{sizeof(BehaviorApi2),2,7|kBehaviorExtendedOptions|kBehaviorNativeSourceValidation,RegisterSourceBehavior},RegisterSourceBehaviorWithOptions,CopyDeferredSource};
 } // namespace
+
+Status BS_CALL RegisterFrameListener(std::uint64_t client, GameFrameListener listener, void* context,
+                                    std::uint64_t* subscription) noexcept {
+    return SubscribeObserver(client, nullptr, listener, context, subscription);
+}
+
+Status BS_CALL UnregisterFrameListener(std::uint64_t client, std::uint64_t subscription) noexcept {
+    return GuardRuntime([&] { return RemoveCallback(client, subscription, false, true); });
+}
+
+void NotifyFrameListeners() noexcept {
+    GuardRuntime([] {
+        if (!callbackStack.empty()) return Status::Conflict;
+        std::array<std::shared_ptr<Callback>, kMaxRuntimeObservers> listeners{};
+        std::size_t count = 0;
+        {
+            auto& state = Runtime();
+            std::lock_guard lock(state.mutex);
+            for (const auto& observer : state.observers)
+                if (observer->frameListener) listeners[count++] = observer;
+        }
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto& listener = listeners[i];
+            if (RuntimeClientIdentity(listener->owner, false, nullptr) != Status::Ok) continue;
+            CallLease lease(listener);
+            if (lease) listener->frameListener(listener->context);
+        }
+        return Status::Ok;
+    });
+}
 
 bool ComposeSlotTransform(const Definition& d,const RuntimeTransform& anchor,RuntimeTransform& out,float center[3],float& radius) noexcept {
     if(!TransformValid(anchor)||ValidateDefinition(d)!=Status::Ok)return false;
@@ -744,10 +811,16 @@ extern "C" __declspec(dllexport) const body_slots::ZoneApi* BS_CALL BodySlots_Qu
 extern "C" __declspec(dllexport) const body_slots::ContentPolicyApi* BS_CALL BodySlots_QueryContentPolicyInterface(std::uint32_t version,std::uint32_t size) noexcept {
     return version==body_slots::kContentPolicyApiVersion&&size==sizeof(body_slots::ContentPolicyApi)?&body_slots::detail::GetContentPolicyApi():nullptr;
 }
+#if defined(BODY_SLOTS_STOCK_HIGGS)
+extern "C" __declspec(dllexport) const body_slots::BehaviorApi* BS_CALL BodySlots_QueryBehaviorInterface(std::uint32_t,std::uint32_t) noexcept {
+    return nullptr;
+}
+#else
 extern "C" __declspec(dllexport) const body_slots::BehaviorApi* BS_CALL BodySlots_QueryBehaviorInterface(std::uint32_t version,std::uint32_t size) noexcept {
     if(version==2&&size==sizeof(body_slots::BehaviorApi2))return &body_slots::detail::GetBehaviorApi2().base;
     return version==body_slots::kBehaviorApiVersion&&size==sizeof(body_slots::BehaviorApi)?&body_slots::detail::GetBehaviorApi():nullptr;
 }
+#endif
 extern "C" __declspec(dllexport) const body_slots::ContentObservationApi* BS_CALL BodySlots_QueryContentObservationInterface(std::uint32_t version,std::uint32_t size) noexcept {
     return version==body_slots::kContentObservationApiVersion&&size==sizeof(body_slots::ContentObservationApi)?
         &body_slots::detail::GetContentObservationApi():nullptr;

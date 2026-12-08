@@ -1,0 +1,8 @@
+{
+  "id": "vrif-model-zones",
+  "name": "VR Interaction Framework: Model Zones",
+  "version": "0.3.0-dev",
+  "apiVersion": 1,
+  "entry": "index.html",
+  "description": "Author NIF access zones and configure a wearable potion pouch for Body Pouches 2."
+}

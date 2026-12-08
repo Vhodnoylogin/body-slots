@@ -43,7 +43,13 @@ Status BS_CALL CopyDrag(std::uint64_t reader,SlotDragSnapshot* out) noexcept {
 Status BS_CALL CancelDrag(std::uint64_t owner,std::uint64_t drag) noexcept {
     return Guard([&]{if(RuntimeCustomizerIdentity(owner)!=Status::Ok)return Status::Unauthorized;auto& s=Store();std::lock_guard lock(s.mutex);if(s.owner!=owner)return Status::Unauthorized;if(!drag||s.drag.dragId!=drag)return Status::NotFound;Cancel(s);return Status::Ok;});
 }
-const ManipulationApi api{sizeof(ManipulationApi),kManipulationApiVersion,3,SetMode,CopyMode,CopyDrag,CancelDrag};
+constexpr std::uint64_t kManipulationCapabilities =
+#if defined(BODY_SLOTS_STOCK_HIGGS)
+    1; // explicit editing mode
+#else
+    3; // editing mode and grant-authorized dragging
+#endif
+const ManipulationApi api{sizeof(ManipulationApi),kManipulationApiVersion,kManipulationCapabilities,SetMode,CopyMode,CopyDrag,CancelDrag};
 }
 bool ComputeDraggedPlacement(const RuntimeTransform& slot,const RuntimeTransform& initial,const RuntimeTransform& hand,const RuntimeTransform& anchor,RuntimeTransform& preview,float position[3],float rotation[9]) noexcept {
     if(!position||!rotation||!Valid(slot)||!Valid(initial)||!Valid(hand)||!Valid(anchor))return false;

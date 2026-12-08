@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VR Interaction Framework: Model Zones</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="/web/addon-sdk.js" defer></script>
+  <script src="model-zones.js" defer></script>
+  <script src="potion-pouch-files.js" defer></script>
+  <script src="main.js" defer></script>
+</head>
+<body>
+  <h1 data-label="title">Model zones</h1>
+  <p id="status" role="status" aria-live="polite"></p>
+  <section id="editor" hidden>
+    <p id="model"></p>
+    <label><span data-label="zones">Saved zones</span>
+      <select id="zones"></select>
+    </label>
+    <div>
+      <label><span data-label="key">Zone key</span>
+        <input id="key" required maxlength="63" autocomplete="off">
+      </label>
+      <fieldset>
+        <legend data-label="geometry">Centre and radius (Skyrim units)</legend>
+        <div class="coordinates">
+          <label>X <input id="x" type="number" step="any" required></label>
+          <label>Y <input id="y" type="number" step="any" required></label>
+          <label>Z <input id="z" type="number" step="any" required></label>
+          <label>r <input id="radius" type="number" step="any" required></label>
+        </div>
+      </fieldset>
+      <div class="actions">
+        <button id="save" type="button" data-label="save">Save zone</button>
+        <button id="remove" type="button" data-label="remove">Remove zone</button>
+      </div>
+    </div>
+    <label><span data-label="shape">Reference shape</span>
+      <select id="shape"></select>
+    </label>
+    <canvas id="xy" width="336" height="132" aria-label="XY reference projection"></canvas>
+    <canvas id="xz" width="336" height="132" aria-label="XZ reference projection"></canvas>
+    <p class="note" data-label="preview">Rest mesh points and model bounds. Export saved zones before changing models.</p>
+    <div class="actions">
+      <label><span data-label="open">Open a project</span>
+        <input id="import" type="file" accept=".json,application/json">
+      </label>
+      <button id="export" type="button" data-label="export">Export zones</button>
+    </div>
+    <details id="pouch">
+      <summary data-label="pouchTitle">Wearable potion pouch</summary>
+      <p class="note" data-label="pouchHint">Select the opening above. Grip and pull to take a potion. Release inside the opening to store one.</p>
+      <label><span data-label="itemName">Inventory name</span>
+        <input id="item-name" value="Potion Bag (Body Pouches 2)" maxlength="80" autocomplete="off" required>
+      </label>
+      <label><span data-label="mesh">Mesh path relative to Data/Meshes</span>
+        <input id="mesh" maxlength="191" placeholder="Plants/CoinBagLarge.nif" autocomplete="off" required>
+      </label>
+      <label><span data-label="bipedSlot">Biped slot</span>
+        <input id="biped-slot" type="number" value="60" min="30" max="61" step="1" required>
+      </label>
+      <label><span data-label="anchor">Body anchor node</span>
+        <input id="anchor" value="NPC Pelvis [Pelv]" maxlength="95" autocomplete="off" required>
+      </label>
+      <fieldset>
+        <legend data-label="position">Bag position relative to the body anchor</legend>
+        <div class="coordinates triple">
+          <label>X <input id="px" type="number" value="18" min="-500" max="500" step="any" required></label>
+          <label>Y <input id="py" type="number" value="0" min="-500" max="500" step="any" required></label>
+          <label>Z <input id="pz" type="number" value="-4" min="-500" max="500" step="any" required></label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend data-label="rotation">Bag rotation (degrees)</legend>
+        <div class="coordinates triple">
+          <label>X <input id="rx" type="number" value="0" min="-360" max="360" step="any" required></label>
+          <label>Y <input id="ry" type="number" value="0" min="-360" max="360" step="any" required></label>
+          <label>Z <input id="rz" type="number" value="0" min="-360" max="360" step="any" required></label>
+        </div>
+      </fieldset>
+      <p id="zip-unavailable" class="note" data-label="zipUnavailable" hidden></p>
+      <div class="actions">
+        <button id="export-pouch-zip" type="button" data-label="exportPouchZip" hidden>Export installable pouch ZIP</button>
+        <button id="export-pouch" type="button" data-label="exportPouch">Save editable pouch project</button>
+      </div>
+    </details>
+  </section>
+</body>
+</html>

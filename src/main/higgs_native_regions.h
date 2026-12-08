@@ -29,6 +29,7 @@ private:
     std::uint64_t epoch_{}, barredEpoch_{};
 };
 // Thin Windows runtime negotiation. Absence/incompatibility is optional.
-void ConnectHiggsRegions(void* module) noexcept;
+class HiggsProvider;
+void ConnectHiggsRegions(const HiggsProvider&) noexcept;
 void ResetHiggsRegions() noexcept;
 } // namespace body_slots::game

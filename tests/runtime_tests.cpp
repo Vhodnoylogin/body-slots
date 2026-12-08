@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <future>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -57,6 +58,23 @@ Status BS_CALL Execute(void*,const ActionRequest* request) {
     return fail?Status::Unavailable:Status::Ok;
 }
 void BS_CALL EventCallback(void*,const RuntimeEvent*) {++events;auto copied=Copy();(void)copied;}
+struct FrameDrainProbe {
+    std::uint64_t busy{},idle{},subscription{};
+    unsigned notifications{};
+    Status busyResult=Status::InternalError,idleResult=Status::InternalError,selfResult=Status::InternalError;
+    Status eventResult=Status::InternalError;
+};
+void BS_CALL ProbeFrameDrain(void* context) noexcept {
+    auto& probe = *static_cast<FrameDrainProbe*>(context);
+    ++probe.notifications;
+    probe.busyResult = runtime.RemoveBehavior(owner, probe.busy);
+    probe.idleResult = runtime.RemoveBehavior(owner, probe.idle);
+    probe.selfResult = UnregisterFrameListener(owner, probe.subscription);
+}
+void BS_CALL ProbeEventDrain(void* context, const RuntimeEvent*) {
+    auto& probe = *static_cast<FrameDrainProbe*>(context);
+    probe.eventResult = runtime.RemoveBehavior(owner, probe.idle);
+}
 Definition DefinitionFor(const char* key) {
     Definition d{};d.structSize=sizeof(d);d.flags=kEnabled;std::strcpy(d.provider,"runtime-owner");std::strcpy(d.key,key);
     std::strcpy(d.anchor,"Pelvis");std::strcpy(d.referenceRig,"skyrimvr-humanoid-v1");std::strcpy(d.kind,"pouch");
@@ -148,10 +166,36 @@ int main() {
         RuntimeBindingSpec binding{sizeof(RuntimeBindingSpec),static_cast<std::uint32_t>(RuntimeBindingKind::EquipmentNode),42,0,{}};std::strcpy(binding.node,"BagNode");CHECK(runtime.SetBinding(other,handles[0],&binding)==Status::Unauthorized);CHECK(runtime.SetBinding(owner,handles[0],&binding)==Status::Ok);CHECK(Copy().rows[0].availability!=0);Frame();
         SlotVisualSpec visual{};visual.structSize=sizeof(visual);visual.contentVersion=Copy().rows[0].contentVersion;std::strcpy(visual.holderModel,"body-slots/holder.nif");CHECK(runtime.SetVisual(owner,handles[0],&visual)==Status::Ok);auto visualRow=Copy().rows[0];CHECK(ReportPresentation(handles[0],visualRow.visualRevision,visualRow.contentVersion,PresentationState::Ready)==Status::Ok);CHECK(ReportPresentation(handles[0],visualRow.visualRevision+1,visualRow.contentVersion,PresentationState::Ready)==Status::Conflict);
         Frame();
-        // Remove drains an in-flight immutable offer callback, outside runtime locks.
+        FrameDrainProbe probe{registration,second};
+        std::uint64_t eventProbe{};
+        CHECK(runtime.Subscribe(owner,ProbeEventDrain,&probe,&eventProbe)==Status::Ok);
+        Frame(false);Frame();
+        CHECK(probe.eventResult==Status::Conflict);
+        CHECK(runtime.Unsubscribe(owner,eventProbe)==Status::Ok);
+        CHECK(RegisterFrameListener(owner,ProbeFrameDrain,&probe,&probe.subscription)==Status::Ok);
+        CHECK(UnregisterFrameListener(other,probe.subscription)==Status::Unauthorized);
+        CHECK(runtime.Unsubscribe(owner,probe.subscription)==Status::NotFound);
+        // A safe-frame callback may detach an idle behavior. The callback must
+        // return without waiting for a different behavior's active input offer.
         block=true;Status collected=Status::InternalError;std::thread caller([&]{std::array<ActionOffer,kMaxActionOffers> out{};std::uint32_t n=0;collected=CollectOffers(Input(11),out.data(),kMaxActionOffers,&n);});while(!entered)std::this_thread::yield();std::atomic<bool> removed{false};Status removal=Status::InternalError;
-        std::thread remover([&]{removal=runtime.RemoveBehavior(owner,registration);removed=true;});std::this_thread::sleep_for(std::chrono::milliseconds(15));CHECK(!removed);auto during=Copy();(void)during;unblock=true;caller.join();remover.join();CHECK(removal==Status::Ok&&removed&&collected==Status::Conflict);block=false;
-        CHECK(runtime.RemoveBehavior(owner,second)==Status::Ok);CHECK(runtime.Unsubscribe(observer,subscription)==Status::Ok);
+        std::promise<void> notified;
+        auto notification = notified.get_future();
+        std::thread notifier([&]{NotifyFrameListeners();notified.set_value();});
+        const bool frameReturned = notification.wait_for(std::chrono::seconds(2))==std::future_status::ready;
+        if(!frameReturned)unblock=true;
+        notifier.join();
+        // A normal caller still drains in-flight offers outside runtime locks.
+        std::thread remover([&]{removal=runtime.RemoveBehavior(owner,registration);removed=true;});
+        std::this_thread::sleep_for(std::chrono::milliseconds(15));
+        const bool waited = !removed;
+        auto during=Copy();(void)during;unblock=true;caller.join();remover.join();block=false;
+        CHECK(frameReturned&&probe.notifications==1&&probe.busyResult==Status::Conflict);
+        CHECK(probe.idleResult==Status::Ok&&probe.selfResult==Status::Conflict);
+        CHECK(waited&&removal==Status::Ok&&removed&&collected==Status::Conflict);
+        CHECK(runtime.RemoveBehavior(owner,second)==Status::NotFound);
+        CHECK(UnregisterFrameListener(owner,probe.subscription)==Status::Ok);
+        NotifyFrameListeners();CHECK(probe.notifications==1);
+        CHECK(runtime.Unsubscribe(observer,subscription)==Status::Ok);
         // Save bindings/visuals by durable keys; corrupt third chunks cannot
         // partially replace the existing definition/geometry customization batch.
         std::vector<std::uint8_t> definitions,instanceBytes,runtimeBytes;bool hasInstances=false,hasRuntime=false;

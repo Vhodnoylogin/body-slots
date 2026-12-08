@@ -16,6 +16,9 @@
 #if defined(BODY_SLOTS_WITH_GAME_ADAPTER)
 #include "game_adapter.h"
 #endif
+#if defined(BODY_SLOTS_STOCK_HIGGS)
+#include "main/higgs_stock_grab.h"
+#endif
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -148,6 +151,11 @@ void OnMessage(SKSEMessagingInterface::Message* message) noexcept {
         if (message->type == SKSEMessagingInterface::kMessage_PostPostLoad) {
             body_slots::game::Connect(); return;
         }
+#if defined(BODY_SLOTS_STOCK_HIGGS)
+        if (message->type == SKSEMessagingInterface::kMessage_DataLoaded) {
+            body_slots::game::InitializeHiggsStockControls(); return;
+        }
+#endif
         if (message->type == SKSEMessagingInterface::kMessage_PostLoadGame) {
             // SKSE VR passes the boolean value in the pointer itself, with length one.
             body_slots::game::SetWorldPlayable(message->dataLen == 1 && reinterpret_cast<std::uintptr_t>(message->data) == 1);

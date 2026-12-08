@@ -3,6 +3,7 @@
 #include "body_slots_behavior_api.h"
 #include "body_slots_content_observation_api.h"
 #include "body_slots_regions_api.h"
+#include "body_slots_game_api.h"
 namespace body_slots::detail {
 struct HandProbe {
     std::uint32_t physicalHand, valid;
@@ -24,6 +25,9 @@ struct RuntimeFrame {
 // Adapter calls only; input/grant authority remains HIGGS. All frame observations
 // are synchronous, world-space, finite and from one declared update boundary.
 Status UpdateRuntime(const RuntimeFrame&) noexcept;
+Status BS_CALL RegisterFrameListener(std::uint64_t, GameFrameListener, void*, std::uint64_t*) noexcept;
+Status BS_CALL UnregisterFrameListener(std::uint64_t, std::uint64_t) noexcept;
+void NotifyFrameListeners() noexcept;
 Status CollectOffers(const RuntimeInput&, ActionOffer*, std::uint32_t capacity, std::uint32_t* count) noexcept;
 bool RevalidateOfferContent(const ActionOffer&,std::uint64_t currentHandObservationId) noexcept;
 const BehaviorApi& GetBehaviorApi() noexcept;
@@ -62,6 +66,10 @@ Status ReserveDragSlot(std::uint64_t instanceHandle,std::uint64_t requestId,std:
 void ReleaseDragSlot(std::uint64_t requestId) noexcept;
 Status ReportPresentation(std::uint64_t instanceHandle, std::uint64_t visualRevision,
     std::uint64_t contentVersion, PresentationState) noexcept;
+inline bool MayDisplayPreview(const RuntimeRecord& record) noexcept {
+    return record.visual.previewModel[0] && record.contentIdentity && record.quantity &&
+        record.visual.contentVersion == record.contentVersion;
+}
 bool ComposeSlotTransform(const Definition&, const RuntimeTransform&, RuntimeTransform&, float center[3], float& radius) noexcept;
 bool ContainsPoint(const float center[3], float radius, const float point[3]) noexcept;
 const RuntimeApi& GetRuntimeApi() noexcept;

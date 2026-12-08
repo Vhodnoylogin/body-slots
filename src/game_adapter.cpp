@@ -6,18 +6,24 @@
 #include "game_adapter.h"
 #include "body_slots_game_api.h"
 #include "runtime.h"
-#include "interaction_validation.h"
 #include "manipulation.h"
+#include "main/higgs_provider.h"
+#include "main/vrik_player_source.h"
+#include "main/interaction_regions.h"
+#include "main/standalone_region_scope.h"
+#include "main/equipment_history.h"
+#if defined(BODY_SLOTS_STOCK_HIGGS)
+#include "main/higgs_stock_grab.h"
+#else
+#include "interaction_validation.h"
 #include "drag_authority.h"
 #include "content_policy.h"
 #include "higgshandapi.h"
 #include "higgsinput.h"
 #include "higgstransactions.h"
-#include "higgsinterface001.h"
+#include "main/higgs_cooperation_adapter.h"
 #include "main/higgs_native_regions.h"
-#include "main/interaction_regions.h"
-#include "main/standalone_region_scope.h"
-#include "main/equipment_history.h"
+#endif
 #include "instances.h"
 #include <algorithm>
 #include <array>
@@ -30,12 +36,15 @@
 
 namespace body_slots::game {
 const Api* RegistryApi() noexcept;
-void ConnectHiggsRegionActions(void* module) noexcept;
-void ConnectRegionProviders() noexcept;
+#if !defined(BODY_SLOTS_STOCK_HIGGS)
+void ConnectHiggsRegionActions(const HiggsProvider&) noexcept;
 void ResetHiggsRegionActions() noexcept;
+void ConnectRegionProviders() noexcept;
+#endif
 namespace {
 using Clock = std::chrono::steady_clock;
 std::uint64_t Now() { return std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count(); }
+#if !defined(BODY_SLOTS_STOCK_HIGGS)
 struct CachedInput {
     std::uint64_t epoch{}, frame{}, observation{}, sampledAt{}, inputContext{},equipmentObservation{};
     std::array<std::uint32_t, 2> categories{};
@@ -45,17 +54,28 @@ struct Candidate {
     HIGGS_HandRequestId request{}; ActionOffer offer{}; std::uint64_t createdAt{};
     HIGGS_HandSnapshot observation{}; std::uint32_t resources{};
 };
+#endif
 struct Visual {
     std::uint64_t instance{}, revision{}, content{}, body{};
     RE::NiPointer<RE::NiNode> parent, wrapper;
     bool failed{};
 };
 struct AnchorIdentity { std::uint64_t instance{}, generation{}; RE::NiPointer<RE::NiAVObject> node; std::uint64_t equipmentObservation{}; };
+struct SpatialFrame {
+    std::array<RuntimeRecord, kMaxInstances> records{};
+    std::array<detail::AnchorSample, kMaxInstances> anchors{};
+    RuntimeView view{sizeof(RuntimeView), kRuntimeApiVersion};
+    detail::RuntimeFrame frame{};
+    RuntimeTransform handWorld[2]{};
+    std::uint64_t sampledAt{}, equipmentObservation{};
+};
+#if !defined(BODY_SLOTS_STOCK_HIGGS)
 struct DragCandidate {
     HIGGS_HandRequestId request{};
     std::uint64_t editingRevision{},instance{},createdAt{};
     HIGGS_HandInput input{};
 };
+#endif
 class Adapter final {
 public:
     void Initialize(const void* skse) {
@@ -64,45 +84,80 @@ public:
     void Connect();
     void Reset() {
         std::lock_guard lock(mutex_);
+        standaloneObservation_ = {};
+#if defined(BODY_SLOTS_STOCK_HIGGS)
+        InvalidateHiggsStockGrabFrame();
+#else
         resetRequested_ = true;
         cache_ = {};
+#endif
         standaloneScope_.BeforeReset(detail::CurrentSaveGeneration());
         if (standaloneConnected_) detail::InvalidateInteractionRegions();
     }
     void SetWorldPlayable(bool playable) {
         std::lock_guard lock(mutex_);
+        standaloneObservation_ = {};
+#if defined(BODY_SLOTS_STOCK_HIGGS)
+        InvalidateHiggsStockGrabFrame();
+#endif
         standaloneScope_.LoadFinished(playable, detail::CurrentSaveGeneration());
         if (standaloneConnected_) detail::InvalidateInteractionRegions();
     }
-    void Tick();
-    void Input(const HIGGS_HandInput&);
-    Status ValidateCommit(const ContentCommit&, const ActionRequest&) noexcept;
-    Status ValidateSource(const RuntimeRecord&);
     Status CopyIntegration(GameIntegration* out) {
         if (!out || out->structSize != sizeof(*out)) return Status::InvalidArgument;
+#if defined(BODY_SLOTS_STOCK_HIGGS)
+        *out = {sizeof(*out), kGameApiVersion, 0, 0, 0, 0, 0, 0};
+#else
         std::lock_guard lock(mutex_);
-        *out = {sizeof(*out), kGameApiVersion, connected_ ? 1u : 0u, 0, recognizerLabel_, cache_.epoch, cache_.frame, bodyGeneration_};
+        *out = {sizeof(*out), kGameApiVersion, connected_ ? 1u : 0u, 0, recognizerLabel_, cache_.epoch, cache_.frame,
+                connected_ ? bodyGeneration_.load() : 0};
+#endif
         return Status::Ok;
     }
     Status CopyFrameObservation(GameFrameObservation* out) {
         if(!out||out->structSize!=sizeof(*out)||out->reserved)return Status::InvalidArgument;
         std::lock_guard lock(mutex_);
-        if(!connected_||!cache_.epoch||!cache_.frame||!cache_.sampledAt)return Status::Unavailable;
-        *out={sizeof(*out),0,cache_.epoch,cache_.frame,cache_.sampledAt,Now()};
+#if !defined(BODY_SLOTS_STOCK_HIGGS)
+        if (connected_ && cache_.epoch && cache_.frame && cache_.sampledAt) {
+            *out = {sizeof(*out), 0, cache_.epoch, cache_.frame, cache_.sampledAt, Now()};
+            return Status::Ok;
+        }
+#endif
+        if (!standaloneObservation_.epoch) return Status::Unavailable;
+        *out = standaloneObservation_;
+        out->copiedAtNs = Now();
         return Status::Ok;
     }
     Status CopyInputServices(std::uint64_t* out) {
         if(!out)return Status::InvalidArgument;
+#if defined(BODY_SLOTS_STOCK_HIGGS)
+        *out = 0;
+#else
         std::lock_guard lock(mutex_);
         *out=connected_?((releaseRecognizer_?kGameHeldReleaseInput:0)|
             (inventoryEffects_.CopyForAction?kGameInventoryEffectEvidence:0)):0;
+#endif
         return Status::Ok;
     }
+#if !defined(BODY_SLOTS_STOCK_HIGGS)
+    Status ValidateCommit(const ContentCommit&, const ActionRequest&) noexcept;
+    Status ValidateSource(const RuntimeRecord&);
+#endif
 private:
-    bool ObserveResult(const detail::PendingHandAction&,const HIGGS_ActionResult&) noexcept;
-    static void OnFrame() noexcept;
     static void OnStandaloneFrame() noexcept;
     void TickStandalone();
+    void ClearSpatialState();
+    void ClearVisuals();
+    void Present(const RuntimeRecord&, RE::NiNode*);
+    void PresentFrame(SpatialFrame&, RE::NiAVObject*);
+    bool SampleSpatialFrame(SpatialFrame&, RE::PlayerCharacter*, RE::NiAVObject*,
+                            std::uint64_t epoch, const std::array<bool, 2>& observedHands);
+    RE::NiAVObject* ResolveAnchor(const RuntimeRecord&, RE::PlayerCharacter*, RE::NiAVObject*);
+#if !defined(BODY_SLOTS_STOCK_HIGGS)
+    void Tick();
+    void Input(const HIGGS_HandInput&);
+    bool ObserveResult(const detail::PendingHandAction&,const HIGGS_ActionResult&) noexcept;
+    static void OnFrame() noexcept;
     static void HIGGS_HAND_CALL OnInput(const HIGGS_HandInput*, void*) noexcept;
     static void HIGGS_HAND_CALL OnInputContext(const HIGGS_InputContextState*,const HIGGS_InputContextState* current,void* context) noexcept {
         if(!current||!context)return;
@@ -117,9 +172,6 @@ private:
         if(request->requestId==adapter.dragCandidate_.request && request->owner==adapter.client_ &&
            request->executor==adapter.dragExecutor_)adapter.dragAuthority_=*request;
     }
-    void ClearVisuals();
-    void Present(const RuntimeRecord&, RE::NiNode*);
-    RE::NiAVObject* ResolveAnchor(const RuntimeRecord&, RE::PlayerCharacter*, RE::NiAVObject*);
     void FinishCandidates(const HIGGS_HandSnapshot&);
     void SynchronizeActions();
     bool OfferDrag(const HIGGS_HandInput&);
@@ -127,7 +179,6 @@ private:
     void CancelDrag();
     void UpdatePolicies(const HIGGS_HandSnapshot&);
     void ConnectReleaseInput();
-    std::mutex mutex_;
     HIGGS_HandInterface api_{};
     HIGGS_InputRoutesInterface routes_{};
     HIGGS_ActionRequest dragAuthority_{};
@@ -141,32 +192,38 @@ private:
     HIGGS_HeldReleaseInterface releases_{};
     HIGGS_SharedHandUseProposalsInterface rounds_{};
     HIGGS_HandExecutor dragExecutor_{};
-    bool connected_{}, resetRequested_{}, standaloneConnected_{};
-    detail::StandaloneRegionScope standaloneScope_;
-    RE::NiPointer<RE::NiAVObject> standaloneBody_;
-    RE::NiPointer<RE::bhkWorld> standaloneWorld_;
+    bool connected_{}, resetRequested_{};
     std::atomic<std::uint64_t> inputContext_{};
     std::uint64_t handledInputContext_{};
     CachedInput cache_{};
     DWORD frameThread_{};
-    EquipmentHistory equipmentHistory_;
     std::vector<Candidate> candidates_;
-    std::vector<Visual> visuals_;
-    std::vector<AnchorIdentity> anchors_;
     DragCandidate dragCandidate_{};
     HIGGS_ActionRequest activeDrag_{};
     detail::DragStart dragStart_{};
 
     std::uint64_t dragHandGeneration_{};
-    std::uint64_t reader_{}, frame_{}, nextAnchor_{1};
-    std::atomic<std::uint64_t> bodyGeneration_{1};
     RE::NiAVObject* lastBody_{};
     RE::TESObjectCELL* lastCell_{};
     // Raw pointers are comparison cookies only; retained references keep old nodes
     // alive until the next main-phase cleanup, preventing same-address ABA.
     RE::NiPointer<RE::NiAVObject> retainedBody_;
+#endif
+    std::mutex mutex_;
+    bool standaloneConnected_{};
+    GameFrameObservation standaloneObservation_{};
+    detail::StandaloneRegionScope standaloneScope_;
+    RE::NiPointer<RE::NiAVObject> standaloneBody_;
+    RE::NiPointer<RE::bhkWorld> standaloneWorld_;
+    std::uint64_t standaloneEpoch_{};
+    EquipmentHistory equipmentHistory_;
+    std::vector<Visual> visuals_;
+    std::vector<AnchorIdentity> anchors_;
+    std::uint64_t reader_{}, frame_{}, nextAnchor_{1};
+    std::atomic<std::uint64_t> bodyGeneration_{1};
 };
 Adapter& State() { static Adapter state; return state; }
+#if !defined(BODY_SLOTS_STOCK_HIGGS)
 Status ValidateContentCommit(const ContentCommit& commit, const ActionRequest& request) noexcept {
     return State().ValidateCommit(commit, request);
 }
@@ -192,6 +249,7 @@ bool ObserveHandResult(const detail::PendingHandAction& action,const HIGGS_Actio
         detail::ApplyHandResult(action.grant.requestId,action.grant.epoch,CommitStage::Failed,compensated,false,inventoryCommitted,inventoryUnchangedConfirmed,inventoryRestored);
     return true;
 }
+#endif
 RuntimeTransform CopyTransform(const RE::NiTransform& t) {
     RuntimeTransform out{};
     out.position[0] = t.translate.x; out.position[1] = t.translate.y; out.position[2] = t.translate.z;
@@ -199,6 +257,7 @@ RuntimeTransform CopyTransform(const RE::NiTransform& t) {
     out.scale = t.scale;
     return out;
 }
+#if !defined(BODY_SLOTS_STOCK_HIGGS)
 std::uint32_t Category(std::uint32_t refId, std::uint32_t equippedId) {
     auto* form = RE::TESForm::LookupByID(refId ? refId : equippedId);
     if (auto* ref = form ? form->As<RE::TESObjectREFR>() : nullptr) form = ref->GetBaseObject();
@@ -209,6 +268,7 @@ std::uint32_t Category(std::uint32_t refId, std::uint32_t equippedId) {
     if (form->Is(RE::FormType::Light)) return Torch;
     return Other;
 }
+#endif
 RE::NiAVObject* FindPath(RE::NiAVObject* root, const char* path) {
     if (!root || !path || !path[0]) return nullptr;
     // A simple name is scoped beneath the selected body/equipment root. Slash
@@ -249,30 +309,49 @@ RE::NiAVObject* Adapter::ResolveAnchor(const RuntimeRecord& record, RE::PlayerCh
     return found;
 }
 void Adapter::Connect() {
-    { std::lock_guard lock(mutex_); if (connected_ || standaloneConnected_) return; }
-    const auto module = GetModuleHandleW(L"higgs_vr.dll");
+    {
+        std::lock_guard lock(mutex_);
+        if (standaloneConnected_) return;
+#if !defined(BODY_SLOTS_STOCK_HIGGS)
+        if (connected_) return;
+#endif
+    }
+    const auto higgs = HiggsProvider::Discover();
     // Spatial collaboration is independent of the VRIK-backed slot adapter.
-    ConnectHiggsRegions(module);
+#if !defined(BODY_SLOTS_STOCK_HIGGS)
+    ConnectHiggsRegions(higgs);
     ConnectRegionProviders();
-    ConnectHiggsRegionActions(module);
-    const auto query = module ? reinterpret_cast<HIGGS_QueryHandInterfaceFn>(GetProcAddress(module, "HIGGS_QueryHandInterface")) : nullptr;
-    if (!module) return;
-    struct PhaseRequest { void* (*getInterface)(unsigned int) = nullptr; } phase;
-    const auto* messaging = SKSE::GetMessagingInterface();
-    if (!messaging || !messaging->Dispatch(0xF9279A57, &phase, sizeof(phase), "HIGGS") || !phase.getInterface) return;
-    auto* phases = static_cast<HiggsPluginAPI::IHiggsInterface001*>(phase.getInterface(1));
-    if (!phases) return;
-    // The native-region provider can also establish scope independently of the
-    // full slot adapter. No synthetic epoch may coexist with that provider.
+    ConnectHiggsRegionActions(higgs);
+#endif
+    if (!higgs.HasFramePhase()) return;
+#if !defined(BODY_SLOTS_STOCK_HIGGS)
+    const auto query = higgs.Find<HIGGS_QueryHandInterfaceFn>("HIGGS_QueryHandInterface");
     HIGGS_HandInterface api{};
     if (!query || query(HIGGS_HAND_ABI_VERSION,sizeof(api),&api)!=HIGGS_HAND_OK) {
-        phases->AddPostVrikPostHiggsCallback(&OnStandaloneFrame);
+#endif
+        // Use 001 for a phase callback only. No input or held-item ownership.
+        std::uint64_t reader{};
+        if (vrik::Installed() && RegistryApi()->RegisterObserver(&reader) != Status::Ok)
+            reader = 0;
+        try {
+#if defined(BODY_SLOTS_STOCK_HIGGS)
+            if (!higgs.Find<void*>("HIGGS_QueryHandInterface") &&
+                !higgs.Find<void*>("HIGGS_QueryHandRoutingInterface"))
+                BindHiggsStockGrab(*higgs.PublicInterface());
+#endif
+            higgs.AfterVrikAndHiggs(&OnStandaloneFrame);
+        } catch (...) {
+            if (reader) RegistryApi()->ReleaseClient(reader);
+            throw;
+        }
         std::lock_guard lock(mutex_);
+        reader_ = reader;
         standaloneConnected_ = true;
         return;
+#if !defined(BODY_SLOTS_STOCK_HIGGS)
     }
-    if (!GetModuleHandleW(L"vrik.dll"))return;
-    const auto queryRoutes=reinterpret_cast<HIGGS_QueryInputRoutesInterfaceFn>(GetProcAddress(module,"HIGGS_QueryInputRoutesInterface"));
+    if (!vrik::Installed())return;
+    const auto queryRoutes=higgs.Find<HIGGS_QueryInputRoutesInterfaceFn>("HIGGS_QueryInputRoutesInterface");
     HIGGS_InputRoutesInterface routes{};
     constexpr auto routeCapabilities = HIGGS_ROUTE_TERMINALS | HIGGS_ROUTE_ORDERED_CANDIDATES;
     if(!queryRoutes || queryRoutes(1,sizeof(routes),&routes)!=HIGGS_HAND_OK ||
@@ -280,17 +359,16 @@ void Adapter::Connect() {
        !routes.CheckSelectedAction || !routes.CopySequence || !routes.CopyClientLabel)return;
     constexpr auto needed = HIGGS_HAND_CAP_SNAPSHOT | HIGGS_HAND_CAP_INPUT_BROKER | HIGGS_HAND_CAP_OWNED_GRANTS | HIGGS_HAND_CAP_EXECUTOR_RECEIPTS;
     if ((api.capabilities & needed) != needed) return;
-    const auto queryRouting = reinterpret_cast<HIGGS_QueryHandRoutingInterfaceFn>(GetProcAddress(module, "HIGGS_QueryHandRoutingInterface"));
+    const auto queryRouting = higgs.Find<HIGGS_QueryHandRoutingInterfaceFn>("HIGGS_QueryHandRoutingInterface");
     HIGGS_HandRoutingInterface routing{};
     if (!queryRouting || queryRouting(HIGGS_HAND_ROUTING_ABI_VERSION, sizeof(routing), &routing) != HIGGS_HAND_OK) return;
     HIGGS_InventoryEffectsInterface inventoryEffects{};
-    const auto queryEffects=reinterpret_cast<HIGGS_QueryInventoryEffectsInterfaceFn>(
-        GetProcAddress(module,"HIGGS_QueryInventoryEffectsInterface"));
+    const auto queryEffects=higgs.Find<HIGGS_QueryInventoryEffectsInterfaceFn>("HIGGS_QueryInventoryEffectsInterface");
     if(!queryEffects || queryEffects(HIGGS_INVENTORY_EFFECTS_ABI_VERSION,sizeof(inventoryEffects),&inventoryEffects)!=HIGGS_HAND_OK ||
        inventoryEffects.structSize!=sizeof(inventoryEffects) || inventoryEffects.abiVersion!=HIGGS_INVENTORY_EFFECTS_ABI_VERSION ||
        !(inventoryEffects.capabilities&1) || !inventoryEffects.CopyForAction) inventoryEffects={};
     HIGGS_GrantMutationInterface mutation{};
-    const auto queryMutation=reinterpret_cast<HIGGS_QueryGrantMutationInterfaceFn>(GetProcAddress(module,"HIGGS_QueryGrantMutationInterface"));
+    const auto queryMutation=higgs.Find<HIGGS_QueryGrantMutationInterfaceFn>("HIGGS_QueryGrantMutationInterface");
     if(queryMutation&&queryMutation(HIGGS_GRANT_MUTATION_ABI_VERSION,sizeof(mutation),&mutation)!=HIGGS_HAND_OK)mutation={};
     HIGGS_HandClientInfo info{}; info.structSize = sizeof(info); std::strcpy(info.name, "BodySlots");
     // Neutral default. HIGGS owns the user's effective provider priority.
@@ -302,7 +380,7 @@ void Adapter::Connect() {
     if(api.RegisterExecutor(client,&OnDragSelected,this,&dragExecutor)!=HIGGS_HAND_OK){api.UnregisterClient(client);return;}
     // Optional additive service. The callback only stamps a generation: it never
     // calls runtime, inventory or HIGGS during an external transition callback.
-    const auto queryContext=reinterpret_cast<HIGGS_QueryInputContextInterfaceFn>(GetProcAddress(module,"HIGGS_QueryInputContextInterface"));
+    const auto queryContext=higgs.Find<HIGGS_QueryInputContextInterfaceFn>("HIGGS_QueryInputContextInterface");
     HIGGS_InputContextInterface context{};
     if(queryContext&&queryContext(1,sizeof(context),&context)==HIGGS_HAND_OK){
         HIGGS_InputContextState initial{};initial.structSize=sizeof(initial);
@@ -319,8 +397,8 @@ void Adapter::Connect() {
     }
     // Optional semantic pre-drop input uses HIGGS's existing shared admission
     // and the same provider routing. It is distinct from the hardware Up.
-    const auto queryRelease=reinterpret_cast<HIGGS_QueryHeldReleaseInterfaceFn>(GetProcAddress(module,"HIGGS_QueryHeldReleaseInterface"));
-    const auto queryRounds=reinterpret_cast<HIGGS_QueryHandUseProposalsInterfaceFn>(GetProcAddress(module,"HIGGS_QueryHandUseProposalsInterface"));
+    const auto queryRelease=higgs.Find<HIGGS_QueryHeldReleaseInterfaceFn>("HIGGS_QueryHeldReleaseInterface");
+    const auto queryRounds=higgs.Find<HIGGS_QueryHandUseProposalsInterfaceFn>("HIGGS_QueryHandUseProposalsInterface");
     HIGGS_HeldReleaseInterface releases{};
     HIGGS_SharedHandUseProposalsInterface rounds{};
     if(!queryRelease||queryRelease(HIGGS_HELD_RELEASE_ABI_VERSION,sizeof(releases),&releases)!=HIGGS_HAND_OK||
@@ -329,23 +407,34 @@ void Adapter::Connect() {
        queryRounds(2,sizeof(rounds),&rounds.proposals)!=HIGGS_HAND_OK||rounds.proposals.structSize!=sizeof(rounds)||
        rounds.proposals.abiVersion!=2||!(rounds.proposals.capabilities&HIGGS_HAND_USE_PROPOSALS_CAP_SHARED_WINDOWS)||
        !rounds.EnableSharedRounds){releases={};rounds={};}
-    phases->AddPostVrikPostHiggsCallback(&OnFrame);
+    BindHiggsCooperationAdapter(higgs);
+    higgs.AfterVrikAndHiggs(&OnFrame);
     std::lock_guard lock(mutex_);
     api_ = api; routes_=routes; routing_ = routing; inventoryEffects_=inventoryEffects; mutation_=mutation; client_ = client; recognizerLabel_=label; recognizer_ = recognizer;releases_=releases;rounds_=rounds;dragExecutor_=dragExecutor; reader_ = reader;
     detail::SetContentCommitValidator(&ValidateContentCommit);
     detail::SetDeferredSourceValidator(&ValidateDeferredSource);
     connected_=true;
+#endif
 }
 void Adapter::OnStandaloneFrame() noexcept {
     auto& adapter = State();
     try {
         adapter.TickStandalone();
     } catch (...) {
-        std::lock_guard lock(adapter.mutex_);
-        adapter.standaloneScope_.Observe({});
-        detail::InvalidateInteractionRegions();
+        {
+            std::lock_guard lock(adapter.mutex_);
+            adapter.standaloneScope_.Observe({});
+            adapter.standaloneObservation_ = {};
+#if defined(BODY_SLOTS_STOCK_HIGGS)
+            InvalidateHiggsStockGrabFrame();
+#endif
+        }
+        detail::InvalidateRuntime();
+        try { adapter.ClearSpatialState(); } catch (...) {}
     }
+    detail::NotifyFrameListeners();
 }
+#if !defined(BODY_SLOTS_STOCK_HIGGS)
 void Adapter::ConnectReleaseInput(){
     {std::lock_guard lock(mutex_);if(releaseRecognizer_||!releases_.SubscribeRecognizer||!rounds_.EnableSharedRounds)return;}
     // Enabling a shared client requires released controls. A held startup grip
@@ -356,25 +445,73 @@ void Adapter::ConnectReleaseInput(){
         std::lock_guard lock(mutex_);releaseRecognizer_=registration;
     }
 }
+#endif
 void Adapter::TickStandalone() {
-    std::lock_guard lock(mutex_);
-    if (!standaloneConnected_) return;
-    RE::NiAVObject* body = nullptr;
-    RE::bhkWorld* world = nullptr;
-    std::uint64_t save = 0;
-    const auto epoch = standaloneScope_.ObserveFrame([&]() -> detail::StandaloneRegionScope::Scene {
-        auto* player = RE::PlayerCharacter::GetSingleton();
-        auto* cell = player ? player->GetParentCell() : nullptr;
-        body = player ? player->Get3D(false) : nullptr;
-        world = cell && cell->IsAttached() ? cell->GetbhkWorld() : nullptr;
-        save = detail::CurrentSaveGeneration();
-        return {save, body, world, cell ? cell->GetFormID() : 0};
-    });
+    RE::PlayerCharacter* player{};
+    RE::NiAVObject* body{};
+    RE::bhkWorld* world{};
+    std::uint64_t epoch{}, save{};
+    {
+        std::lock_guard lock(mutex_);
+        if (!standaloneConnected_) return;
+        standaloneObservation_ = {};
+        epoch = standaloneScope_.ObserveFrame([&]() -> detail::StandaloneRegionScope::Scene {
+            const auto scene = vrik::ReadPlayerScene();
+            player = scene.player;
+            body = scene.root;
+            auto* cell = scene.cell;
+            world = cell && cell->IsAttached() ? cell->GetbhkWorld() : nullptr;
+            save = detail::CurrentSaveGeneration();
+            return {save, body, world, cell ? cell->GetFormID() : 0};
+        });
+    }
+    if (standaloneEpoch_ != epoch) {
+        if (reader_) {
+            detail::InvalidateRuntime();
+            ClearSpatialState();
+        }
+        standaloneEpoch_ = epoch;
+    }
     // A missing/failed observation drops these references only on the main thread.
     standaloneBody_.reset(epoch ? body : nullptr);
     standaloneWorld_.reset(epoch ? world : nullptr);
     detail::SetInteractionRegionsScope(epoch, epoch ? save : 0);
+    if (!epoch || !reader_) {
+#if defined(BODY_SLOTS_STOCK_HIGGS)
+        InvalidateHiggsStockGrabFrame();
+#endif
+        return;
+    }
+    equipmentHistory_.Connect();
+    auto spatial = std::make_unique<SpatialFrame>();
+    // These are VRIK scene-node observations. 001 provides no tracking sample
+    // or authority for acting on a hand.
+    if (SampleSpatialFrame(*spatial, player, body, epoch, {true, true})) {
+#if defined(BODY_SLOTS_STOCK_HIGGS)
+        const auto controls = ReadHiggsStockControls();
+        const auto& hands = spatial->frame.hands;
+        const auto valid = (hands[0].valid ? Left : 0u) | (hands[1].valid ? Right : 0u);
+#endif
+        PresentFrame(*spatial, body);
+        std::lock_guard lock(mutex_);
+        if (standaloneScope_.Playable() && save == detail::CurrentSaveGeneration()) {
+            standaloneObservation_ = {sizeof(GameFrameObservation), 0, epoch, spatial->frame.frame, spatial->sampledAt, 0};
+#if defined(BODY_SLOTS_STOCK_HIGGS)
+            if (Now() - spatial->sampledAt <= 100'000'000)
+                PublishHiggsStockGrabFrame(epoch, spatial->frame.frame, spatial->handWorld, valid, controls);
+            else
+                InvalidateHiggsStockGrabFrame();
+#endif
+        }
+    } else {
+        detail::InvalidateRuntime();
+        ClearSpatialState();
+#if defined(BODY_SLOTS_STOCK_HIGGS)
+        InvalidateHiggsStockGrabFrame();
+#endif
+    }
 }
+#if !defined(BODY_SLOTS_STOCK_HIGGS)
 Status Adapter::ValidateSource(const RuntimeRecord& record) {
     std::uint64_t equipmentObservation{};
     {std::lock_guard lock(mutex_);
@@ -382,9 +519,7 @@ Status Adapter::ValidateSource(const RuntimeRecord& record) {
            cache_.epoch!=record.epoch||cache_.frame!=record.frame)return Status::Unavailable;
         equipmentObservation=cache_.equipmentObservation;
     }
-    auto* player=RE::PlayerCharacter::GetSingleton();
-    auto* root=player?player->Get3D(false):nullptr;
-    auto* cell=player?player->GetParentCell():nullptr;
+    const auto [player, root, cell] = vrik::ReadPlayerScene();
     if(!root||!cell||!cell->IsAttached()||root!=lastBody_||cell!=lastCell_||
        record.bodyGeneration!=bodyGeneration_.load())return Status::Conflict;
     const auto identity=std::find_if(anchors_.begin(),anchors_.end(),[&](const auto& row){
@@ -447,7 +582,11 @@ void Adapter::SynchronizeActions() {
         if(status==HIGGS_HAND_OK)ObserveResult(action,result);
     }
 }
-void Adapter::OnFrame() noexcept { try { State().Tick(); } catch (...) { State().Reset(); detail::InvalidateRuntime(); } }
+void Adapter::OnFrame() noexcept {
+    try { State().Tick(); }
+    catch (...) { State().Reset(); detail::InvalidateRuntime(); }
+    detail::NotifyFrameListeners();
+}
 void HIGGS_HAND_CALL Adapter::OnInput(const HIGGS_HandInput* input, void* context) noexcept {
     if (!input || !context) return;
     try { static_cast<Adapter*>(context)->Input(*input); } catch (...) {}
@@ -612,6 +751,12 @@ void Adapter::UpdatePolicies(const HIGGS_HandSnapshot& snapshot){
     }
     detail::PublishContentPolicySamples(samples.data(),count,view.saveGeneration,view.viewRevision);
 }
+#endif
+void Adapter::ClearSpatialState() {
+    ClearVisuals();
+    anchors_.clear();
+    ++bodyGeneration_;
+}
 void Adapter::ClearVisuals() {
     for (auto& visual : visuals_) if (visual.wrapper && visual.wrapper->parent) visual.wrapper->parent->DetachChild(visual.wrapper.get());
     visuals_.clear();
@@ -674,6 +819,80 @@ void Adapter::Present(const RuntimeRecord& record, RE::NiNode* parent) {
     RE::NiUpdateData update{}; wrapper.Update(update);
     detail::ReportPresentation(record.configured.instance.instanceHandle, record.visualRevision, record.contentVersion, PresentationState::Ready);
 }
+bool Adapter::SampleSpatialFrame(SpatialFrame& spatial, RE::PlayerCharacter* player, RE::NiAVObject* root,
+                                 std::uint64_t epoch, const std::array<bool, 2>& observedHands) {
+    auto& [records, anchors, view, frame, handWorld, sampledAt, equipmentObservation] = spatial;
+    const auto& runtime = detail::GetRuntimeApi();
+    if (runtime.CopyRuntime(reader_, records.data(), records.size(), &view) != Status::Ok) return false;
+    sampledAt = Now();
+    equipmentObservation = equipmentHistory_.Capture();
+    frame.epoch = epoch;
+    frame.frame = ++frame_;
+    frame.bodyGeneration = bodyGeneration_;
+    frame.timeSeconds = static_cast<double>(sampledAt) / 1e9;
+    std::erase_if(anchors_, [&](const auto& identity) {
+        return std::none_of(records.begin(), records.begin() + view.count, [&](const auto& record) {
+            return record.configured.instance.instanceHandle == identity.instance;
+        });
+    });
+    for (unsigned i = 0; i < observedHands.size(); ++i) {
+        auto& probe = frame.hands[i];
+        probe.physicalHand = i + 1;
+        probe.sampleId = frame.frame * 2 + i;
+        if (!observedHands[i]) continue;
+        auto* hand = vrik::ReadHandNode(*root, i == 0);
+        if (!hand) continue;
+        handWorld[i] = CopyTransform(hand->world);
+        probe.valid = 1;
+        std::copy_n(handWorld[i].position, 3, probe.world);
+    }
+    for (std::uint32_t i = 0; i < view.count; ++i) {
+        auto& sample = anchors[i];
+        const auto& record = records[i];
+        sample.instanceHandle = record.configured.instance.instanceHandle;
+        auto* anchor = ResolveAnchor(record, player, root);
+        auto identity = std::find_if(anchors_.begin(), anchors_.end(), [&](const auto& a) {
+            return a.instance == sample.instanceHandle;
+        });
+        if (identity == anchors_.end()) {
+            anchors_.push_back({sample.instanceHandle, ++nextAnchor_, {}});
+            identity = anchors_.end() - 1;
+            identity->node.reset(anchor);
+        } else {
+            const auto gear = record.binding.requiredEquipmentFormId;
+            const bool gearChanged = gear &&
+                equipmentHistory_.Since(gear, identity->equipmentObservation) != EquipmentHistory::Change::Unchanged;
+            if (identity->node.get() != anchor || gearChanged) {
+                identity->node.reset(anchor);
+                identity->generation = ++nextAnchor_;
+            }
+        }
+        identity->equipmentObservation = equipmentObservation;
+        sample.anchorGeneration = identity->generation;
+        if (anchor) {
+            sample.valid = 1;
+            sample.world = CopyTransform(anchor->world);
+        }
+    }
+    frame.anchors = anchors.data();
+    frame.anchorCount = view.count;
+    return detail::UpdateRuntime(frame) == Status::Ok;
+}
+void Adapter::PresentFrame(SpatialFrame& spatial, RE::NiAVObject* root) {
+    RuntimeView view{sizeof(RuntimeView), kRuntimeApiVersion};
+    auto& records = spatial.records;
+    if (detail::GetRuntimeApi().CopyRuntime(reader_, records.data(), records.size(), &view) != Status::Ok) return;
+    auto* parent = root->AsNode();
+    for (std::uint32_t i = 0; i < view.count; ++i) Present(records[i], parent);
+    std::erase_if(visuals_, [&](const auto& visual) {
+        const bool exists = std::any_of(records.begin(), records.begin() + view.count, [&](const auto& record) {
+            return record.configured.instance.instanceHandle == visual.instance;
+        });
+        if (!exists && visual.wrapper && visual.wrapper->parent) visual.wrapper->parent->DetachChild(visual.wrapper.get());
+        return !exists;
+    });
+}
+#if !defined(BODY_SLOTS_STOCK_HIGGS)
 void Adapter::Tick() {
     bool reset{};
     { std::lock_guard lock(mutex_); if (!connected_) return; reset = resetRequested_; resetRequested_ = false; }
@@ -690,15 +909,13 @@ void Adapter::Tick() {
     }
     if (reset) {
         CancelDrag();
-        ClearVisuals(); anchors_.clear(); retainedBody_.reset(); lastBody_ = nullptr; lastCell_ = nullptr; ++bodyGeneration_;
+        ClearSpatialState(); retainedBody_.reset(); lastBody_ = nullptr; lastCell_ = nullptr;
         std::vector<Candidate> cancelled;
         { std::lock_guard lock(mutex_); cancelled.swap(candidates_); }
         for (const auto& c : cancelled) routing_.CancelRecognizedAction(client_, c.request, c.offer.context.input.epoch, 3);
     }
     HIGGS_HandSnapshot snapshot{}; snapshot.structSize = sizeof(snapshot);
-    auto* player = RE::PlayerCharacter::GetSingleton();
-    auto* root = player ? player->Get3D(false) : nullptr;
-    auto* cell = player ? player->GetParentCell() : nullptr;
+    const auto [player, root, cell] = vrik::ReadPlayerScene();
     if (api_.CopySnapshot(client_, &snapshot) != HIGGS_HAND_OK || !snapshot.worldReady || !root || !cell || !cell->IsAttached()) {
         CancelDrag();detail::InvalidateRuntime(); ClearVisuals();
         std::lock_guard lock(mutex_); cache_ = {}; return;
@@ -706,66 +923,23 @@ void Adapter::Tick() {
     if (root != lastBody_ || cell != lastCell_) {
         CancelDrag();
         SynchronizeActions();
-        detail::InvalidateRuntime(); ClearVisuals(); anchors_.clear(); retainedBody_.reset(root); lastBody_ = root; lastCell_ = cell; ++bodyGeneration_;
+        detail::InvalidateRuntime(); ClearSpatialState(); retainedBody_.reset(root); lastBody_ = root; lastCell_ = cell;
     }
     // Preserve the fact that the assigned executor already committed, before a
     // configuration/zone update invalidates uncommitted spatial offers.
     SynchronizeActions();
-    const auto& runtime = detail::GetRuntimeApi();
-    auto records = std::make_unique<std::array<RuntimeRecord, kMaxInstances>>();
-    RuntimeView view{}; view.structSize = sizeof(view); view.version = kRuntimeApiVersion;
-    if (runtime.CopyRuntime(reader_, records->data(), records->size(), &view) != Status::Ok) return;
-    auto anchors = std::make_unique<std::array<detail::AnchorSample, kMaxInstances>>();
-    detail::RuntimeFrame frame{}; frame.epoch = snapshot.epoch; frame.frame = ++frame_; frame.bodyGeneration = bodyGeneration_;
-    const auto spatialSampledAt=Now();
-    const auto equipmentObservation=equipmentHistory_.Capture();
-    frame.timeSeconds = static_cast<double>(spatialSampledAt) / 1e9;
-    anchors_.erase(std::remove_if(anchors_.begin(), anchors_.end(), [&](const auto& identity) {
-        for (std::uint32_t i = 0; i < view.count; ++i)
-            if ((*records)[i].configured.instance.instanceHandle == identity.instance) return false;
-        return true;
-    }), anchors_.end());
-    RuntimeTransform handWorld[2]{};
-    for (unsigned i = 0; i < 2; ++i) {
-        auto& probe = frame.hands[i]; probe.physicalHand = i + 1; probe.sampleId = frame.frame * 2 + i;
-        auto* hand = FindPath(root, i == 0 ? "NPC L Hand [LHnd]" : "NPC R Hand [RHnd]");
-        const auto flags = snapshot.hands[i].observationMask;
-        if (hand && (flags & HIGGS_OBS_TRACKING_VALID)) {
-            handWorld[i]=CopyTransform(hand->world);
-            probe.valid = 1; probe.world[0] = hand->world.translate.x; probe.world[1] = hand->world.translate.y; probe.world[2] = hand->world.translate.z;
-        }
-    }
-    for (std::uint32_t i = 0; i < view.count; ++i) {
-        auto& sample = (*anchors)[i]; sample.instanceHandle = (*records)[i].configured.instance.instanceHandle;
-        auto* anchor = ResolveAnchor((*records)[i], player, root);
-        auto identity = std::find_if(anchors_.begin(), anchors_.end(), [&](const auto& a) { return a.instance == sample.instanceHandle; });
-        if (identity == anchors_.end()) { anchors_.push_back({sample.instanceHandle, ++nextAnchor_, {}}); identity = anchors_.end() - 1; identity->node.reset(anchor); }
-        else {
-            const auto gear=(*records)[i].binding.requiredEquipmentFormId;
-            const bool gearChanged=gear&&equipmentHistory_.Since(gear,identity->equipmentObservation)!=EquipmentHistory::Change::Unchanged;
-            if(identity->node.get()!=anchor||gearChanged){identity->node.reset(anchor);identity->generation=++nextAnchor_;}
-        }
-        identity->equipmentObservation=equipmentObservation;
-        sample.anchorGeneration = identity->generation;
-        if (anchor) { sample.valid = 1; sample.world = CopyTransform(anchor->world); }
-    }
-    frame.anchors = anchors->data(); frame.anchorCount = view.count;
-    if (detail::UpdateRuntime(frame) != Status::Ok) return;
+    auto spatial = std::make_unique<SpatialFrame>();
+    const auto tracking = [&](unsigned i) {
+        return (snapshot.hands[i].observationMask & HIGGS_OBS_TRACKING_VALID) != 0;
+    };
+    if (!SampleSpatialFrame(*spatial, player, root, snapshot.epoch, {tracking(0), tracking(1)})) return;
+    const auto& frame = spatial->frame;
     UpdatePolicies(snapshot);
-    UpdateDrag(snapshot,frame,handWorld,view);
+    UpdateDrag(snapshot, frame, spatial->handWorld, spatial->view);
     FinishCandidates(snapshot);
     SynchronizeActions();
-    view = {}; view.structSize = sizeof(view); view.version = kRuntimeApiVersion;
-    if (runtime.CopyRuntime(reader_, records->data(), records->size(), &view) == Status::Ok) {
-        auto* parent = root->AsNode();
-        for (std::uint32_t i = 0; i < view.count; ++i) Present((*records)[i], parent);
-        for (auto it = visuals_.begin(); it != visuals_.end();) {
-            bool exists = false;
-            for (std::uint32_t i = 0; i < view.count; ++i) if ((*records)[i].configured.instance.instanceHandle == it->instance) { exists = true; break; }
-            if (!exists) { if (it->wrapper && it->wrapper->parent) it->wrapper->parent->DetachChild(it->wrapper.get()); it = visuals_.erase(it); } else ++it;
-        }
-    }
-    CachedInput cached{}; cached.epoch = snapshot.epoch; cached.frame = frame.frame; cached.observation = snapshot.observationId; cached.sampledAt = spatialSampledAt;cached.inputContext=inputContext;cached.equipmentObservation=equipmentObservation;
+    PresentFrame(*spatial, root);
+    CachedInput cached{}; cached.epoch = snapshot.epoch; cached.frame = frame.frame; cached.observation = snapshot.observationId; cached.sampledAt = spatial->sampledAt;cached.inputContext=inputContext;cached.equipmentObservation=spatial->equipmentObservation;
     for (unsigned i = 0; i < 2; ++i) {
         cached.samples[i] = frame.hands[i].sampleId;
         const auto& hand = snapshot.hands[i];
@@ -775,6 +949,7 @@ void Adapter::Tick() {
     }
     std::lock_guard lock(mutex_); frameThread_=GetCurrentThreadId();cache_ = cached;
 }
+#endif
 Status BS_CALL CopyIntegration(GameIntegration* output) noexcept {
     try { return State().CopyIntegration(output); } catch (...) { return Status::InternalError; }
 }
@@ -788,7 +963,13 @@ Status BS_CALL CopyInputServices(std::uint64_t* output) noexcept {
 void Initialize(const void* skse) noexcept { try { State().Initialize(skse); } catch (...) {} }
 void Connect() noexcept { try { State().Connect(); } catch (...) {} }
 void SetWorldPlayable(bool playable) noexcept { State().SetWorldPlayable(playable); }
-void Reset() noexcept { State().Reset(); ResetHiggsRegions(); ResetHiggsRegionActions(); }
+void Reset() noexcept {
+    State().Reset();
+#if !defined(BODY_SLOTS_STOCK_HIGGS)
+    ResetHiggsRegions();
+    ResetHiggsRegionActions();
+#endif
+}
 }
 extern "C" const body_slots::Api* BS_CALL BodySlots_QueryInterface(std::uint32_t, std::uint32_t) noexcept;
 namespace body_slots::game {
@@ -798,7 +979,17 @@ extern "C" __declspec(dllexport) const body_slots::GameApi* BS_CALL BodySlots_Qu
     static const body_slots::GameApi table{sizeof(table), body_slots::kGameApiVersion, &body_slots::game::CopyIntegration};
     static const body_slots::GameApi2 table2{{sizeof(table2),2,&body_slots::game::CopyIntegration},&body_slots::game::CopyInputServices};
     static const body_slots::GameApi3 table3{{sizeof(table3),3,&body_slots::game::CopyIntegration},&body_slots::game::CopyInputServices,&body_slots::game::CopyFrameObservation};
+    static const body_slots::GameApi4 table4{{sizeof(table4),4,&body_slots::game::CopyIntegration},
+        &body_slots::game::CopyInputServices,&body_slots::game::CopyFrameObservation,
+        &body_slots::detail::RegisterFrameListener,&body_slots::detail::UnregisterFrameListener};
+    if(version==4&&size==sizeof(table4))return &table4.base;
     if(version==3&&size==sizeof(table3))return &table3.base;
     if(version==2&&size==sizeof(table2))return &table2.base;
     return version == table.version && size == sizeof(table) ? &table : nullptr;
 }
+#if defined(BODY_SLOTS_STOCK_HIGGS)
+extern "C" __declspec(dllexport) const body_slots::StockGrabApi* BS_CALL BodySlots_QueryStockGrabInterface(
+    std::uint32_t version, std::uint32_t size) noexcept {
+    return body_slots::game::QueryStockGrabApi(version, size);
+}
+#endif

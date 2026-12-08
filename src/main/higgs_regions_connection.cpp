@@ -1,6 +1,6 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
-#include <Windows.h>
+#include "higgs_provider.h"
 #include "higgs_native_regions.h"
 #include "higgshandapi.h"
 #include <cstring>
@@ -19,13 +19,11 @@ struct Connection {
 // while HIGGS could invoke it; there is no unload/reload promise in this adapter.
 Connection& State() { static auto* state=new Connection;return *state; }
 }
-void ConnectHiggsRegions(void* handle) noexcept {
+void ConnectHiggsRegions(const HiggsProvider& higgs) noexcept {
     try {
-        if(!handle)return;
         auto& s=State();std::lock_guard lock(s.mutex);if(s.detector)return;
-        const auto module=static_cast<HMODULE>(handle);
-        const auto queryHands=reinterpret_cast<HIGGS_QueryHandInterfaceFn>(GetProcAddress(module,"HIGGS_QueryHandInterface"));
-        const auto queryRegions=reinterpret_cast<decltype(&HIGGS_QueryNativeRegionsInterface)>(GetProcAddress(module,"HIGGS_QueryNativeRegionsInterface"));
+        const auto queryHands=higgs.Find<HIGGS_QueryHandInterfaceFn>("HIGGS_QueryHandInterface");
+        const auto queryRegions=higgs.Find<decltype(&HIGGS_QueryNativeRegionsInterface)>("HIGGS_QueryNativeRegionsInterface");
         HIGGS_HandInterface hands{};
         if(!queryHands||!queryRegions||queryHands(HIGGS_HAND_ABI_VERSION,sizeof(hands),&hands)!=HIGGS_HAND_OK||
            hands.structSize!=sizeof(hands)||hands.abiVersion!=HIGGS_HAND_ABI_VERSION||!hands.RegisterClient||!hands.UnregisterClient)return;

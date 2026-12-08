@@ -73,7 +73,4 @@ inline bool GrantMatchesObservations(const HIGGS_HandSnapshot& original, const H
     }
     return true;
 }
-inline bool MayDisplayPreview(const RuntimeRecord& record) noexcept {
-    return record.visual.previewModel[0] && record.contentIdentity && record.quantity && record.visual.contentVersion == record.contentVersion;
-}
 }

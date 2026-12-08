@@ -7,52 +7,11 @@
 #include "ppb_digest.h"
 #include <cmath>
 #endif
-#if defined(BODY_SLOTS_WITH_PLANCK_SOURCE)
-#include "body_slots_planck_anchor.h"
-#endif
 
 namespace body_slots::game {
 #if defined(BODY_SLOTS_WITH_PLANCK_SOURCE)
-namespace {
-struct PlanckConnection {
-    const PlanckSynergyAPI* api{};
-    PlanckToken client{};
-};
-PlanckConnection planck;
-Status ReadBody(const detail::OwnedRegionSource& target, RegionAnchorSnapshot& anchor) noexcept {
-    // PLANCK copies while holding its own short-lived mutex. This data is
-    // consumed after the copy returns; no provider object escapes this phase.
-    static thread_local std::array<PlanckBodyPhysics, 256> bodies{};
-    const auto& b = target.body;
-    const PlanckBodyRef body{{b.worldEpoch, b.actorGeneration, b.actorHandle, 0}, b.bodyGeneration, b.bodyIndex, 0};
-    const detail::PlanckAnchorScope scope{body, target.higgsEpoch, target.saveGeneration, target.openedAtNs};
-    return detail::ReadPlanckAnchor(*planck.api, planck.client, scope, RE::bhkWorld::GetWorldScaleInverse(),
-                                    bodies, anchor);
-}
-} // namespace
+void ConnectPlanckProvider() noexcept;
 #endif
-#if defined(BODY_SLOTS_WITH_PLANCK_SOURCE)
-void ConnectPlanck() noexcept {
-    if (planck.client)
-        return;
-    const auto* bus = SKSE::GetMessagingInterface();
-    struct Request {
-        void* (*getApi)(unsigned int){};
-    } request;
-    if (!bus || !bus->Dispatch(0x92F38745, &request, sizeof(request), "PLANCK_SKSE") || !request.getApi)
-        return;
-    const auto* api = static_cast<const PlanckSynergyAPI*>(request.getApi(2));
-    if (!api || !detail::SupportsPlanckAnchors(*api) || !api->RegisterClient || !api->ReleaseClient)
-        return;
-    const PlanckClientIdentity identity{sizeof(identity), 0, "BodySlots.RegionAnchors"};
-    PlanckToken client{};
-    if (api->RegisterClient(&identity, &client) != PLANCK_OK || !client)
-        return;
-    planck = {api, client};
-    detail::SetOwnedPlanckReader(ReadBody);
-}
-#endif
-
 #if defined(BODY_SLOTS_WITH_PPB_SOURCE)
 namespace {
 PPBAPI::IPpbObservationInterface2* ppb{};
@@ -86,7 +45,7 @@ void ConnectPpb() noexcept {
 #endif
 void ConnectRegionProviders() noexcept {
 #if defined(BODY_SLOTS_WITH_PLANCK_SOURCE)
-    ConnectPlanck();
+    ConnectPlanckProvider();
 #endif
 #if defined(BODY_SLOTS_WITH_PPB_SOURCE)
     ConnectPpb();

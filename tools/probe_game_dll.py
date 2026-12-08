@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Check copied exports from the real BodySlots DLL without initializing Skyrim."""
+import argparse
 import ctypes as C
 from pathlib import Path
-import sys
 
 
 class Integration(C.Structure):
@@ -15,6 +15,12 @@ Copy = C.CFUNCTYPE(C.c_uint32, C.POINTER(Integration))
 
 class GameAPI(C.Structure):
     _fields_ = [('size', C.c_uint32), ('version', C.c_uint32), ('copy', Copy)]
+
+CopyServices = C.CFUNCTYPE(C.c_uint32, C.POINTER(C.c_uint64))
+
+
+class GameAPI2(C.Structure):
+    _fields_ = [('base', GameAPI), ('copy_services', CopyServices)]
 
 
 class RegionIntegration(C.Structure):
@@ -32,24 +38,38 @@ class RegionActionsAPI(C.Structure):
 
 
 def main():
-    dll = C.CDLL(str(Path(sys.argv[1]).resolve()))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('dll', type=Path)
+    parser.add_argument('--stock-higgs', action='store_true')
+    args = parser.parse_args()
+    dll = C.CDLL(str(args.dll.resolve()))
     for symbol in ('SKSEPlugin_Query', 'SKSEPlugin_Load', 'BodySlots_QueryInterface', 'BodySlots_QueryRuntimeInterface',
                    'BodySlots_QueryInstanceInterface', 'BodySlots_QueryInstanceConfigurationInterface', 'BodySlots_QueryGameInterface',
                    'BodySlots_QueryZoneInterface', 'BodySlots_QueryManipulationInterface', 'BodySlots_QueryEquipmentInterface',
                    'BodySlots_QueryContentPolicyInterface', 'BodySlots_QueryBehaviorInterface',
-                   'BodySlots_QueryContentObservationInterface', 'BodySlots_QueryRegionsInterface',
-                   'BodySlots_QueryRegionActionsInterface'):
+                   'BodySlots_QueryContentObservationInterface', 'BodySlots_QueryRegionsInterface'):
         getattr(dll, symbol)
+    provider_symbols = {
+        'BodySlots_QueryRegionSourcesInterface': 3,
+        'BodySlots_QueryRegionContinuationInterface': 1,
+        'BodySlots_QueryRegionDwellInterface': 1,
+    }
     class Header(C.Structure):
         _fields_ = [('size', C.c_uint32), ('version', C.c_uint32), ('capabilities', C.c_uint64)]
-    for symbol, size, capabilities in (
-        ('BodySlots_QueryZoneInterface', 48, 7), ('BodySlots_QueryManipulationInterface', 48, 3),
+    tables = [
+        ('BodySlots_QueryRuntimeInterface', 104, 5 if args.stock_higgs else 7),
+        ('BodySlots_QueryZoneInterface', 48, 7), ('BodySlots_QueryManipulationInterface', 48, 1 if args.stock_higgs else 3),
         ('BodySlots_QueryEquipmentInterface', 40, 3), ('BodySlots_QueryContentPolicyInterface', 48, 3),
-        ('BodySlots_QueryBehaviorInterface', 24, 1),
         ('BodySlots_QueryContentObservationInterface', 24, 1),
         ('BodySlots_QueryRegionsInterface', 56, 3),
-        ('BodySlots_QueryRegionActionsInterface', 56, 1),
-    ):
+    ]
+    if args.stock_higgs:
+        if any(hasattr(dll, symbol) for symbol in (*provider_symbols, 'BodySlots_QueryRegionActionsInterface')):
+            raise RuntimeError('stock adapter exports cooperation-only region services')
+    else:
+        tables.append(('BodySlots_QueryBehaviorInterface', 24, 1))
+        tables.append(('BodySlots_QueryRegionActionsInterface', 56, 1))
+    for symbol, size, capabilities in tables:
         extension = getattr(dll, symbol)
         extension.argtypes = [C.c_uint32, C.c_uint32]
         extension.restype = C.POINTER(Header)
@@ -58,8 +78,7 @@ def main():
             table.contents.size, table.contents.version, table.contents.capabilities
         ) != (size, 1, capabilities):
             raise RuntimeError(f'{symbol} negotiation/layout differs')
-    for symbol, slots in (('BodySlots_QueryRegionSourcesInterface', 3), ('BodySlots_QueryRegionContinuationInterface', 1),
-                          ('BodySlots_QueryRegionDwellInterface', 1)):
+    for symbol, slots in (() if args.stock_higgs else provider_symbols.items()):
         extension = getattr(dll, symbol)
         extension.argtypes = [C.c_uint32, C.c_uint32]
         extension.restype = C.c_void_p
@@ -82,6 +101,18 @@ def main():
     status.size = C.sizeof(status)
     if api.contents.copy(C.byref(status)) or status.connected or status.client or status.frame:
         raise RuntimeError('uninitialized game adapter pretends to be connected')
+    if args.stock_higgs:
+        api2 = C.cast(query(2, C.sizeof(GameAPI2)), C.POINTER(GameAPI2))
+        services = C.c_uint64(1)
+        if not api2 or api2.contents.copy_services(C.byref(services)) or services.value or status.epoch:
+            raise RuntimeError('stock adapter reported hand authority')
+        behavior = dll.BodySlots_QueryBehaviorInterface
+        behavior.argtypes = [C.c_uint32, C.c_uint32]
+        behavior.restype = C.c_void_p
+        if behavior(1, 24) or behavior(2, 40):
+            raise RuntimeError('stock adapter exposes an action behavior table')
+        print('PASS stock DLL spatial exports and disconnected game authority; no SKSE/game initialization')
+        return
     class Registry(C.Structure):
         _fields_ = [('size', C.c_uint32), ('version', C.c_uint32), ('capabilities', C.c_uint64),
                     ('functions', C.c_void_p * 7),
