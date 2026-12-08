@@ -30,7 +30,7 @@ void ConnectPlanckProvider() noexcept {
     struct Request {
         void* (*getApi)(unsigned int){};
     } request;
-    if (!bus || !bus->Dispatch(kGetInterfaceMessage, &request, sizeof(request), "PLANCK_SKSE") || !request.getApi)
+    if (!bus || !bus->Dispatch(kGetInterfaceMessage, &request, sizeof(request), "PLANCK") || !request.getApi)
         return;
     const auto* api = static_cast<const PlanckSynergyAPI*>(request.getApi(2));
     if (!api || !detail::SupportsPlanckAnchors(*api) || !api->RegisterClient || !api->ReleaseClient)

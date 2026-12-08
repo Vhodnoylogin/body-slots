@@ -1,0 +1,41 @@
+{
+  "base": "42f3095ef9cf3d51061dc54f8a63e05e52ebcab8",
+  "features": [
+    "vrif-npc-region-anchor",
+    "vrif-wearable-inventory-slot"
+  ],
+  "graph": {
+    "edges": [],
+    "nodes": [
+      {
+        "id": "body-slots",
+        "kind": "product"
+      },
+      {
+        "id": "vrif-npc-region-anchor",
+        "kind": "feature"
+      },
+      {
+        "id": "vrif-wearable-inventory-slot",
+        "kind": "feature"
+      }
+    ],
+    "removeEdges": []
+  },
+  "id": "vrif-provider-discovery-20261208",
+  "implementationPaths": [
+    "docs/interaction-regions.md",
+    "src/main/higgs_stock_grab.cpp",
+    "src/main/planck_provider.cpp"
+  ],
+  "obligations": [
+    "trinity-released-provider-adapter-check"
+  ],
+  "planSha256": "f4b53271e9eeb2d6c662e11e55e34785d44be98bd1dea3e23d746b62db2318a1",
+  "product": "body-slots",
+  "proofSha256": "148d0b7b74276d93b65353a1543b4cb792e29f5df1fad21f90fb0d6826004e77",
+  "requirements": [
+    "trinity-released-provider-adapter"
+  ],
+  "version": 1
+}

@@ -356,9 +356,9 @@ void StockGrabAdapter::Publish(std::uint64_t epoch, std::uint64_t frame, const R
         auto& submitted = submitted_[i];
         if (HasIdentity(submitted)) {
             const auto side = i ? Right : Left;
-            const auto* end = next.events + next.eventCount;
+            const auto* events = next.events;
             const bool observed = (hand.holding && hand.held == submitted) ||
-                std::any_of(next.events, end, [side](const auto& event) { return event.physicalHand == side; });
+                std::any_of(events, events + next.eventCount, [side](const auto& event) { return event.physicalHand == side; });
             if (observed) submitted = {};
             else {
                 const auto reference = RE::TESObjectREFR::LookupByHandle(submitted.referenceHandle);
