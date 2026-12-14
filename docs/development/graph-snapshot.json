@@ -1,0 +1,637 @@
+{
+  "version": 1,
+  "product": "body-slots",
+  "nodes": [
+    {
+      "id": "body-slots-reported-checkpoint-20261214",
+      "kind": "observation",
+      "payload": {
+        "title": "Clean package and test inputs with Body Pouches 2 prototype 12 were reported. The historical world-only test omitted BodySlots.dll and cannot qualify the wearable.",
+        "artifact": "d603da7ff0e71dc465b52e8471c7497f77e731ef40b42c74f159810204cfb787",
+        "locator": "owner-relayed-chat-summary/2026-12-14/sha256-of-summary",
+        "commit": "71687aa120db95e2aec70ba0fbc4a5c6a5c43fc1"
+      }
+    },
+    {
+      "id": "trinity-model-zone-authoring",
+      "kind": "requirement",
+      "payload": {
+        "entry": "trinity-model-zone-authoring"
+      }
+    },
+    {
+      "id": "trinity-model-zone-authoring-check",
+      "kind": "obligation",
+      "payload": {
+        "entry": "trinity-model-zone-authoring-check"
+      }
+    },
+    {
+      "id": "trinity-model-zone-authoring-observable",
+      "kind": "contract",
+      "payload": {
+        "path": "knowledge/functional/trinity-stock-authoring-contract.json",
+        "title": "Exports use the current model-local geometry. A successful request to prepare an ESP/preset ZIP requires a saved opening and a negotiated ZIP-capable host."
+      }
+    },
+    {
+      "id": "trinity-npc-anchor-archived-rc4",
+      "kind": "evidence",
+      "payload": {
+        "method": "test",
+        "path": "knowledge/functional/trinity-synergy-audit/npc-anchor-offline-evidence.md",
+        "title": "Archived production registry and region adapter test"
+      }
+    },
+    {
+      "id": "trinity-npc-anchor-bounded-model",
+      "kind": "evidence",
+      "payload": {
+        "method": "model-check",
+        "path": "knowledge/functional/trinity-synergy-audit/npc-anchor-model-evidence.md",
+        "title": "Bounded guard-model check and negative control"
+      }
+    },
+    {
+      "id": "trinity-npc-anchor-contract",
+      "kind": "contract",
+      "payload": {
+        "path": "knowledge/functional/trinity-synergy-audit/npc-anchor-contract.json",
+        "title": "Coherent PLANCK NPC anchor under a versioned copied-source boundary"
+      }
+    },
+    {
+      "id": "trinity-npc-anchor-identity",
+      "kind": "requirement",
+      "payload": {
+        "entry": "trinity-npc-anchor-identity"
+      }
+    },
+    {
+      "id": "trinity-npc-anchor-model",
+      "kind": "obligation",
+      "payload": {
+        "candidate": "knowledge/functional/trinity-synergy-audit/npc-anchor-candidate.smt2",
+        "entry": "trinity-npc-anchor-model"
+      }
+    },
+    {
+      "id": "trinity-npc-anchor-offline",
+      "kind": "obligation",
+      "payload": {
+        "candidate": "knowledge/functional/trinity-synergy-audit/npc-anchor-candidate.smt2",
+        "entry": "trinity-npc-anchor-offline"
+      }
+    },
+    {
+      "id": "trinity-npc-anchor-offline-contract",
+      "kind": "contract",
+      "payload": {
+        "path": "knowledge/functional/trinity-synergy-audit/npc-anchor-offline-contract.json",
+        "title": "Executable RC4 copied NPC anchor integration"
+      }
+    },
+    {
+      "id": "trinity-polygon-vr-platform-not-qualified",
+      "kind": "issue",
+      "payload": {
+        "state": "open",
+        "title": "VRIF order stopped before launch for missing VR platform qualification and mapping"
+      }
+    },
+    {
+      "id": "trinity-pouch-actual-transfer",
+      "kind": "obligation",
+      "payload": {
+        "entry": "trinity-pouch-actual-transfer"
+      }
+    },
+    {
+      "id": "trinity-pouch-actual-transfer-criteria",
+      "kind": "contract",
+      "payload": {
+        "title": "Proposed acceptance criteria only. Execution and evidence remain open.",
+        "path": "knowledge/functional/trinity-pouch-actual-transfer-criteria.json"
+      }
+    },
+    {
+      "id": "trinity-pouch-native-composition",
+      "kind": "requirement",
+      "payload": {
+        "entry": "trinity-pouch-native-composition"
+      }
+    },
+    {
+      "id": "trinity-ppb-source-bounded",
+      "kind": "requirement",
+      "payload": {
+        "entry": "trinity-ppb-source-bounded"
+      }
+    },
+    {
+      "id": "trinity-rc4-game-qualification",
+      "kind": "obligation",
+      "payload": {
+        "entry": "trinity-rc4-game-qualification"
+      }
+    },
+    {
+      "id": "trinity-rc4-game-qualification-criteria",
+      "kind": "contract",
+      "payload": {
+        "title": "Proposed acceptance criteria only. Execution and evidence remain open.",
+        "path": "knowledge/functional/trinity-rc4-game-qualification-criteria.json"
+      }
+    },
+    {
+      "id": "trinity-rc4-polygon-preflight-20261118",
+      "kind": "observation",
+      "payload": {
+        "artifact": "05f07e9f158bd1d0d58d31f8fb5d86a425c24a5f254f6617fcb3394d5fc8e6b7",
+        "commit": "a9b3ac9c7d1cfc3bebc05f5bb8bfbbbfe06bfd61",
+        "locator": "Builds/vr-interaction-framework-autotest-20261118/polygon-preparation-review.json",
+        "title": "Retained Polygon preparation refusal, zero Skyrim starts"
+      }
+    },
+    {
+      "id": "trinity-rc4-verify-in-game",
+      "kind": "requirement",
+      "payload": {
+        "entry": "trinity-rc4-verify-in-game"
+      }
+    },
+    {
+      "id": "trinity-released-provider-adapter",
+      "kind": "requirement",
+      "payload": {
+        "entry": "trinity-released-provider-adapter"
+      }
+    },
+    {
+      "id": "trinity-released-provider-adapter-check",
+      "kind": "obligation",
+      "payload": {
+        "entry": "trinity-released-provider-adapter-check"
+      }
+    },
+    {
+      "id": "trinity-released-provider-adapter-observable",
+      "kind": "contract",
+      "payload": {
+        "path": "knowledge/functional/trinity-stock-adapter-contract.json",
+        "title": "Released-provider mode exposes current wearable observations and a bounded retry only after confirmed exact pre-submission refusal."
+      }
+    },
+    {
+      "id": "trinity-stock-package-provenance",
+      "kind": "requirement",
+      "payload": {
+        "entry": "trinity-stock-package-provenance"
+      }
+    },
+    {
+      "id": "trinity-stock-package-provenance-check",
+      "kind": "obligation",
+      "payload": {
+        "entry": "trinity-stock-package-provenance-check"
+      }
+    },
+    {
+      "id": "trinity-stock-package-provenance-observable",
+      "kind": "contract",
+      "payload": {
+        "path": "knowledge/functional/trinity-stock-packaging-contract.json",
+        "title": "A candidate package comes from the exact clean sources, provider configuration and binary receipt, with qualifying evidence scoped to its actual build."
+      }
+    },
+    {
+      "id": "vrif-boundary-crossing-replay-needed",
+      "kind": "issue",
+      "payload": {
+        "title": "Check fast hand entry and exit against a real worn slot and the same owner.",
+        "state": "open"
+      }
+    },
+    {
+      "id": "vrif-bp2-stock-dispatch-native-link-20261208",
+      "kind": "observation",
+      "payload": {
+        "artifact": "2295a4816d47ce601654a20e1b7413f4dbb9fa0b3256cf76a6746107388c89c7",
+        "commit": "8618ccee8d3f327062164ca7045221805ebe3cad",
+        "locator": "chats/higgs-vrik-planck/pouch-stock-dispatch-20261208.md",
+        "title": "Released HIGGS grip projection and exact handoff retry compiled and packaged in the paired candidate"
+      }
+    },
+    {
+      "id": "vrif-model-zone-authoring-preview",
+      "kind": "feature",
+      "payload": {
+        "state": "planned",
+        "title": "Author model-local interaction geometry through a Morphbench add-on"
+      }
+    },
+    {
+      "id": "vrif-npc-region-anchor",
+      "kind": "feature",
+      "payload": {
+        "state": "implemented",
+        "title": "Copy, bind and revalidate the exact PLANCK body for an NPC interaction region"
+      }
+    },
+    {
+      "id": "vrif-npc-region-source-rc4",
+      "kind": "interface",
+      "payload": {
+        "commit": "a9b3ac9c7d1cfc3bebc05f5bb8bfbbbfe06bfd61",
+        "locator": "src/main/provider_region_connections.cpp:ReadBody",
+        "title": "Named source binding and scoped PLANCK anchor copy"
+      }
+    },
+    {
+      "id": "vrif-optional-anatomy-observation",
+      "kind": "feature",
+      "payload": {
+        "state": "implemented",
+        "title": "Read optional PPB grouped contact evidence"
+      }
+    },
+    {
+      "id": "vrif-player-scene-identity",
+      "kind": "feature",
+      "payload": {
+        "title": "Read player, body and hand scene observations for the released-provider path",
+        "state": "implemented"
+      }
+    },
+    {
+      "id": "vrif-player-scene-reader",
+      "kind": "interface",
+      "payload": {
+        "title": "Released-provider scene reader",
+        "commit": "71687aa120db95e2aec70ba0fbc4a5c6a5c43fc1",
+        "locator": "src/main/vrik_player_source.cpp:ReadPlayerScene"
+      }
+    },
+    {
+      "id": "vrif-prepared-runtime-20261208",
+      "kind": "observation",
+      "payload": {
+        "title": "The runtime archive matches the pretest stock package manifest. No game coverage follows from packaging.",
+        "commit": "71687aa120db95e2aec70ba0fbc4a5c6a5c43fc1",
+        "artifact": "c1df72b69e5bf0ec55ef91883ddaf57c9605ff68769503772106eb0a0f38c2d3",
+        "locator": "candidate.json#artifacts/frameworkRuntime"
+      }
+    },
+    {
+      "id": "vrif-rc4-native-game-qualification",
+      "kind": "feature",
+      "payload": {
+        "state": "planned",
+        "title": "Qualify routed region action, matching release, save/load and replaced NPC body in Skyrim VR"
+      }
+    },
+    {
+      "id": "vrif-read-planck-anchor-rc4",
+      "kind": "symbol",
+      "payload": {
+        "commit": "a9b3ac9c7d1cfc3bebc05f5bb8bfbbbfe06bfd61",
+        "locator": "include/body_slots_planck_anchor.h:ReadPlanckAnchor",
+        "title": "Check coherent provider snapshot and convert the exact body pose"
+      }
+    },
+    {
+      "id": "vrif-shared-action-routing",
+      "kind": "feature",
+      "payload": {
+        "state": "implemented",
+        "title": "Offer region actions through HIGGS and preserve selected-release correlation"
+      }
+    },
+    {
+      "id": "vrif-stock-grab-query",
+      "kind": "interface",
+      "payload": {
+        "title": "Read the released-provider grab request interface. A request alone does not prove transfer.",
+        "commit": "71687aa120db95e2aec70ba0fbc4a5c6a5c43fc1",
+        "locator": "src/main/higgs_stock_grab.cpp:QueryStockGrabApi"
+      }
+    },
+    {
+      "id": "vrif-stock-grab-queue-outcome-gap",
+      "kind": "issue",
+      "payload": {
+        "state": "open",
+        "title": "Account for a dropped queued grab after dispensing one exact world potion"
+      }
+    },
+    {
+      "id": "vrif-stock-grip-method-gap",
+      "kind": "issue",
+      "payload": {
+        "state": "open",
+        "title": "Match released HIGGS grip interpretation or explicitly refuse unsupported profiles"
+      }
+    },
+    {
+      "id": "vrif-wearable-actions-v2-8618cce",
+      "kind": "capability",
+      "payload": {
+        "commit": "8618ccee8d3f327062164ca7045221805ebe3cad",
+        "contract": "fe847e3a317f1dc6a3439cd5b13560ee96561e334779f2410da3e13c5c1e8926",
+        "key": "wearable-slot-inventory-behavior",
+        "title": "Wearable slots, fresh spatial observation and authorized inventory behavior",
+        "version": "Behavior2-Game3-8618cce"
+      }
+    },
+    {
+      "id": "vrif-wearable-inventory-slot",
+      "kind": "feature",
+      "payload": {
+        "state": "implemented",
+        "title": "Bind a worn-item-gated slot and route ordinary inventory intent"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "relation": "affects",
+      "source_id": "trinity-polygon-vr-platform-not-qualified",
+      "target_id": "vrif-rc4-native-game-qualification"
+    },
+    {
+      "relation": "affects",
+      "source_id": "vrif-boundary-crossing-replay-needed",
+      "target_id": "vrif-wearable-inventory-slot"
+    },
+    {
+      "relation": "affects",
+      "source_id": "vrif-stock-grab-queue-outcome-gap",
+      "target_id": "vrif-wearable-inventory-slot"
+    },
+    {
+      "relation": "affects",
+      "source_id": "vrif-stock-grip-method-gap",
+      "target_id": "vrif-wearable-inventory-slot"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "vrif-model-zone-authoring-preview",
+      "target_id": "body-slots"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "vrif-npc-region-anchor",
+      "target_id": "body-slots"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "vrif-npc-region-source-rc4",
+      "target_id": "body-slots"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "vrif-optional-anatomy-observation",
+      "target_id": "body-slots"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "vrif-player-scene-identity",
+      "target_id": "body-slots"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "vrif-player-scene-reader",
+      "target_id": "body-slots"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "vrif-rc4-native-game-qualification",
+      "target_id": "body-slots"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "vrif-read-planck-anchor-rc4",
+      "target_id": "body-slots"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "vrif-shared-action-routing",
+      "target_id": "body-slots"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "vrif-stock-grab-query",
+      "target_id": "body-slots"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "vrif-wearable-actions-v2-8618cce",
+      "target_id": "body-slots"
+    },
+    {
+      "relation": "belongs-to",
+      "source_id": "vrif-wearable-inventory-slot",
+      "target_id": "body-slots"
+    },
+    {
+      "relation": "checked-by",
+      "source_id": "trinity-model-zone-authoring-observable",
+      "target_id": "trinity-model-zone-authoring-check"
+    },
+    {
+      "relation": "checked-by",
+      "source_id": "trinity-npc-anchor-contract",
+      "target_id": "trinity-npc-anchor-model"
+    },
+    {
+      "relation": "checked-by",
+      "source_id": "trinity-npc-anchor-offline-contract",
+      "target_id": "trinity-npc-anchor-offline"
+    },
+    {
+      "relation": "checked-by",
+      "source_id": "trinity-pouch-actual-transfer-criteria",
+      "target_id": "trinity-pouch-actual-transfer"
+    },
+    {
+      "relation": "checked-by",
+      "source_id": "trinity-rc4-game-qualification-criteria",
+      "target_id": "trinity-rc4-game-qualification"
+    },
+    {
+      "relation": "checked-by",
+      "source_id": "trinity-released-provider-adapter-observable",
+      "target_id": "trinity-released-provider-adapter-check"
+    },
+    {
+      "relation": "checked-by",
+      "source_id": "trinity-stock-package-provenance-observable",
+      "target_id": "trinity-stock-package-provenance-check"
+    },
+    {
+      "relation": "defines",
+      "source_id": "trinity-model-zone-authoring",
+      "target_id": "trinity-model-zone-authoring-observable"
+    },
+    {
+      "relation": "defines",
+      "source_id": "trinity-npc-anchor-identity",
+      "target_id": "trinity-npc-anchor-contract"
+    },
+    {
+      "relation": "defines",
+      "source_id": "trinity-npc-anchor-identity",
+      "target_id": "trinity-npc-anchor-offline-contract"
+    },
+    {
+      "relation": "defines",
+      "source_id": "trinity-pouch-native-composition",
+      "target_id": "trinity-pouch-actual-transfer-criteria"
+    },
+    {
+      "relation": "defines",
+      "source_id": "trinity-rc4-verify-in-game",
+      "target_id": "trinity-rc4-game-qualification-criteria"
+    },
+    {
+      "relation": "defines",
+      "source_id": "trinity-released-provider-adapter",
+      "target_id": "trinity-released-provider-adapter-observable"
+    },
+    {
+      "relation": "defines",
+      "source_id": "trinity-stock-package-provenance",
+      "target_id": "trinity-stock-package-provenance-observable"
+    },
+    {
+      "relation": "delegates-to",
+      "source_id": "vrif-npc-region-source-rc4",
+      "target_id": "vrif-read-planck-anchor-rc4"
+    },
+    {
+      "relation": "exercised-via",
+      "source_id": "trinity-npc-anchor-contract",
+      "target_id": "vrif-npc-region-source-rc4"
+    },
+    {
+      "relation": "exercised-via",
+      "source_id": "trinity-npc-anchor-offline-contract",
+      "target_id": "vrif-npc-region-source-rc4"
+    },
+    {
+      "relation": "exercised-via",
+      "source_id": "trinity-pouch-actual-transfer-criteria",
+      "target_id": "vrif-stock-grab-query"
+    },
+    {
+      "relation": "observed-on",
+      "source_id": "body-slots-reported-checkpoint-20261214",
+      "target_id": "vrif-wearable-inventory-slot"
+    },
+    {
+      "relation": "observed-on",
+      "source_id": "trinity-rc4-polygon-preflight-20261118",
+      "target_id": "vrif-rc4-native-game-qualification"
+    },
+    {
+      "relation": "observed-on",
+      "source_id": "vrif-bp2-stock-dispatch-native-link-20261208",
+      "target_id": "vrif-wearable-inventory-slot"
+    },
+    {
+      "relation": "observed-on",
+      "source_id": "vrif-prepared-runtime-20261208",
+      "target_id": "vrif-wearable-inventory-slot"
+    },
+    {
+      "relation": "provides",
+      "source_id": "vrif-wearable-inventory-slot",
+      "target_id": "vrif-wearable-actions-v2-8618cce"
+    },
+    {
+      "relation": "reports",
+      "source_id": "trinity-rc4-polygon-preflight-20261118",
+      "target_id": "trinity-polygon-vr-platform-not-qualified"
+    },
+    {
+      "relation": "reports",
+      "source_id": "vrif-bp2-stock-dispatch-native-link-20261208",
+      "target_id": "vrif-stock-grab-queue-outcome-gap"
+    },
+    {
+      "relation": "reports",
+      "source_id": "vrif-bp2-stock-dispatch-native-link-20261208",
+      "target_id": "vrif-stock-grip-method-gap"
+    },
+    {
+      "relation": "requires",
+      "source_id": "vrif-rc4-native-game-qualification",
+      "target_id": "vrif-npc-region-anchor"
+    },
+    {
+      "relation": "requires",
+      "source_id": "vrif-rc4-native-game-qualification",
+      "target_id": "vrif-shared-action-routing"
+    },
+    {
+      "relation": "specifies",
+      "source_id": "trinity-model-zone-authoring",
+      "target_id": "vrif-model-zone-authoring-preview"
+    },
+    {
+      "relation": "specifies",
+      "source_id": "trinity-npc-anchor-identity",
+      "target_id": "vrif-npc-region-anchor"
+    },
+    {
+      "relation": "specifies",
+      "source_id": "trinity-pouch-native-composition",
+      "target_id": "vrif-wearable-inventory-slot"
+    },
+    {
+      "relation": "specifies",
+      "source_id": "trinity-ppb-source-bounded",
+      "target_id": "vrif-optional-anatomy-observation"
+    },
+    {
+      "relation": "specifies",
+      "source_id": "trinity-rc4-verify-in-game",
+      "target_id": "vrif-rc4-native-game-qualification"
+    },
+    {
+      "relation": "specifies",
+      "source_id": "trinity-released-provider-adapter",
+      "target_id": "vrif-npc-region-anchor"
+    },
+    {
+      "relation": "specifies",
+      "source_id": "trinity-released-provider-adapter",
+      "target_id": "vrif-optional-anatomy-observation"
+    },
+    {
+      "relation": "specifies",
+      "source_id": "trinity-released-provider-adapter",
+      "target_id": "vrif-shared-action-routing"
+    },
+    {
+      "relation": "specifies",
+      "source_id": "trinity-released-provider-adapter",
+      "target_id": "vrif-wearable-inventory-slot"
+    },
+    {
+      "relation": "specifies",
+      "source_id": "trinity-stock-package-provenance",
+      "target_id": "vrif-wearable-inventory-slot"
+    },
+    {
+      "relation": "supports",
+      "source_id": "trinity-npc-anchor-archived-rc4",
+      "target_id": "trinity-npc-anchor-offline"
+    },
+    {
+      "relation": "supports",
+      "source_id": "trinity-npc-anchor-bounded-model",
+      "target_id": "trinity-npc-anchor-model"
+    }
+  ]
+}
